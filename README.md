@@ -1,165 +1,95 @@
 # Daily News Digest
 
-Daily News Digest is a private Vercel-hosted news reader. It fetches configured RSS/Atom sources, builds a staged digest pipeline, stores state in Supabase, and shows a personalized reader feed behind Supabase Auth.
+**A private news reader that turns RSS and Atom feeds into a daily briefing, a personalized feed, and a searchable notebook.**
 
-## Architecture
+Daily News Digest groups articles about the same event, ranks the resulting stories, and shows the sources behind them. Start a digest from the reader, see what matters across geopolitics, business, AI, software, and cybersecurity, then save stories or capture quotes for later.
 
-```text
-Vercel Cron -> /api/digest-runs/advance -> Supabase digest state
-Reader UI -> reader/API routes -> Supabase feed and preference data
-RSS/Atom sources -> staged TypeScript pipeline -> durable, ranked news_items
-```
+[Features](#what-you-can-do) · [How it works](#how-it-works) · [Tech stack](#tech-stack) · [Run locally](#run-locally) · [Deployment](#deploy-to-vercel)
 
-The active runtime is:
+<p>
+  <img src="audit-mobile/20-today-light-viewport.png" width="240" alt="Today screen in light mode with the daily briefing and priority stories">
+  <img src="audit-mobile/16-news-dark-final.png" width="240" alt="News screen in dark mode with feed filters and ranked stories">
+</p>
 
-- `apps/reader`: Next.js App Router reader and API routes.
-- `infra/supabase/migrations`: Supabase schema, RLS, indexes, and hosted pipeline tables.
-- `config/rss-sources.json`: bootstrap RSS source list.
-- `vercel.json`: Vercel build settings and cron schedule.
+## What you can do
 
-`news_items` are durable Story Cluster projections retained for 90 days, while saved items remain until unsaved. Pipeline state remains in `articles`, `story_clusters`, `story_updates`, `digest_runs`, and stage tables.
+| Screen | What you can do |
+| --- | --- |
+| **Today** | Fetch news on demand, follow the run's progress, and read a briefing with priority stories, source links, and an estimated reading time. |
+| **News** | Browse a ranked feed by topic, date range, or reading status. Mark stories as read, save them, or leave feedback. Open a story to see its source coverage and read the cached article text when available. |
+| **Notebook** | Save a quote or write a note with a link back to its story. Search notes, quotes, and topics, and filter by note type or research status. |
+| **Settings** | Set topic targets and keyword groups, manage RSS/Atom subscriptions, and discover feeds from a website, article, or direct feed URL. Choose how much control to give automated source selection. |
 
-Reader notes keep quoted source context, personal comments, and research status. Notes and their linked Reader Items are retained until the notes are removed.
+The responsive interface supports Polish and English, with light and dark themes. Access is limited to approved email addresses through Supabase Auth.
 
-The hosted database runs `digest-data-maintenance` daily at 03:10 UTC. Its installation SQL is in `infra/supabase/install-digest-maintenance.sql`. Each run deletes at most 5,000 rows per table: temporary stage rows from successful digest runs older than one day (or cancelled runs older than seven days), unsaved and unnoted Reader Items older than 90 days, feed events older than 180 days, and cron logs older than seven days. The digest run, frozen briefing input, saved items, and notes are preserved. PostgreSQL autovacuum makes deleted space reusable; the reported database file size may not shrink immediately.
+## How it works
 
-## Recommendation And Source Automation
+1. **Fetch and normalize.** A run freezes its source selection for all attempts, fetches RSS/Atom entries, normalizes articles, and groups duplicate or related coverage into persistent story clusters.
+2. **Enrich and rank.** The pipeline extracts readable text where available and records the sources behind a story. Editorial and evidence rules determine eligibility. Reader preferences and feedback help rank eligible stories. Recommendation decisions are versioned, and a feed impression counts only after a card stays on screen long enough.
+3. **Publish and brief.** The app stores the selected stories in Supabase. Pipeline v2 publishes the feed and a rule-based briefing first, then generates and validates the optional AI briefing in a separate stage. Retries reuse the same source material.
+4. **Resume from stored state.** An authenticated reader starts the run with **Fetch news**. Server-side workers advance the stages, and Supabase stores their progress. Vercel Cron advances an existing run. In v2, a Supabase watchdog also wakes the worker when work is due or a stage lease expires.
 
-The current implementation includes:
+Source suggestions can stay advisory. Automatic source changes require explicit opt-in and sufficient run history, and newly discovered sources in automatic mode start disabled while they are evaluated.
 
-- visible-card Exposure tracking with versioned Recommendation Decisions;
-- stable source identity and contribution attribution;
-- a frozen Source Portfolio per digest run with advisory and opt-in automatic modes;
-- versioned recommendation policies with shadow evaluation and rollback to version one;
-- explicit and behavioral Preference Signals for topics, entities, sources, repetition, and quality;
-- safe RSS/Atom discovery from websites, article URLs, or direct feed URLs;
-- operator controls for source suggestions, probes, blocking, and automation.
+## Tech stack
 
-### Safety And Activation Rules
+| Layer | Technologies and role |
+| --- | --- |
+| **Reader and API** | Next.js 16 App Router, React 19, TypeScript 5.9, and Node.js 22. Route Handlers and Server Actions serve the reader and run the digest pipeline. |
+| **Interface** | Tailwind CSS 4, shadcn/ui on Base UI, and Lucide icons. |
+| **Data and access** | Supabase Postgres stores articles, clusters, briefings, preferences, notes, and run state. Supabase Auth handles sessions, and PostgreSQL row-level security (RLS) controls access to reader data. |
+| **Optional AI** | NVIDIA API for article previews and summaries. Pipeline v2 can use the OpenAI Responses API for daily briefings, with Zod for structured output validation. |
+| **Hosting and jobs** | Vercel hosts the app and runs its daily continuation check. Supabase Cron (`pg_cron`), `pg_net`, and Vault support v2 recovery. |
+| **Development and checks** | pnpm workspace, Docker Compose, Vitest, Knip, and GitHub Actions. |
 
-- Hard quality and eligibility rules take precedence over personalization.
-- Bulk and automatic state changes do not train preferences.
-- Missing interaction is not treated as negative feedback.
-- Source Portfolio decisions are immutable for a digest run and reused on retry.
-- Automatic source changes require an explicit operator opt-in and sufficient real-run evidence.
-- Recommendation policy changes remain versioned and can run in shadow mode before activation.
-- Newly discovered sources start disabled in `auto` mode and enter probe evaluation before publication.
+## Run locally
 
-Remote source requests validate DNS results and every redirect, reject private or local destinations, pin the approved address for the connection, and enforce redirect, timeout, and response-size limits.
+Use Node.js **22.x**, pnpm **10.30.1 or later**, and a Supabase project with Auth and the Data API enabled.
 
-### Architecture Decisions
+### Set up Supabase
 
-The domain language is defined in `CONTEXT.md`. Load-bearing decisions are recorded in:
+1. Apply every `.sql` file in [the migrations directory](infra/supabase/migrations/) in ascending filename order. The `.sql.example` file is a template for the next step.
+2. Create an email/password user in Supabase Auth. Add the same email to `private.allowed_reader_emails` using [the example SQL](infra/supabase/migrations/002_insert_allowed_reader_email.sql.example), and include it in `ALLOWED_READER_EMAILS`.
+3. If you use an auth flow that redirects back to the app, allow `http://127.0.0.1:3000/auth/callback` and the corresponding deployed callback URL in Supabase. [Supabase redirect URL guide](https://supabase.com/docs/guides/auth/redirect-urls)
 
-- `docs/adr/0005-version-recommendation-decisions.md`;
-- `docs/adr/0006-freeze-source-portfolio-per-run.md`;
-- `docs/adr/0007-multi-dimensional-preference-signals.md`.
+Some older migrations rely on Supabase's legacy default table grants. On a fresh project that requires explicit grants, check that the app's `authenticated` and `service_role` clients have the Data API permissions they need. Keep access for signed-in readers scoped by the migration's RLS policies. [Supabase Data API permissions](https://supabase.com/docs/guides/api/securing-your-api)
 
-## Requirements
+### Start the reader
 
-- Node.js `22.x`
-- pnpm `>=10.30.1`
-- Supabase project with Auth enabled
-- Vercel project connected to this GitHub repository
-
-## Environment
-
-Copy the example:
+From the repository root, copy [the environment template](.env.example) into the Next.js app and fill in the values before starting it.
 
 ```bash
-cp .env.example .env
-```
-
-Required variables:
-
-```env
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
-ALLOWED_READER_EMAILS=you@example.com
-INGEST_SECRET=replace-with-long-random-secret
-CRON_SECRET=replace-with-long-random-cron-secret
-NEXT_PUBLIC_APP_URL=http://127.0.0.1:3000
-DIGEST_RUN_RETENTION_LIMIT=100
-DIGEST_PIPELINE_V2_ENABLED=false
-NVIDIA_API_KEY=
-NVIDIA_API_URL=https://integrate.api.nvidia.com/v1/chat/completions
-NVIDIA_MODEL=google/diffusiongemma-26b-a4b-it
-NVIDIA_FALLBACK_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
-OPENAI_API_KEY=
-DIGEST_BRIEF_OPENAI_MODEL=gpt-6-luna
-```
-
-Notes:
-
-- `SUPABASE_SERVICE_ROLE_KEY`, `INGEST_SECRET`, and `CRON_SECRET` must remain server-side.
-- `ALLOWED_READER_EMAILS` is a comma-separated login allowlist.
-- Set `NEXT_PUBLIC_APP_URL` to the production Vercel URL after deployment.
-- `DIGEST_RUN_RETENTION_LIMIT` is optional. Queued and running runs are never pruned.
-- `NVIDIA_API_KEY`, `NVIDIA_API_URL`, and `NVIDIA_MODEL` enable the optional AI previews and short summaries. Without an OpenAI key, NVIDIA also generates the daily briefing. `NVIDIA_FALLBACK_MODEL` is used on the second of up to three durable NVIDIA briefing attempts. The values shown above are the defaults.
-- Add `OPENAI_API_KEY` as a server-side Vercel environment variable to use OpenAI for new daily briefings in pipeline v2. `DIGEST_BRIEF_OPENAI_MODEL` optionally selects the OpenAI model; it defaults to `gpt-6-luna` and must support the Responses API, low reasoning effort, and JSON Schema structured outputs. The selected model is frozen with each job, so changing the variable only affects new jobs; retries keep their original model. Cost estimates are recorded only for `gpt-6-luna` until pricing for another model is configured in code. The key is not needed during build and must never have a `NEXT_PUBLIC_` prefix. Set `DIGEST_BRIEF_OPENAI_ENABLED=false` to route new jobs back to NVIDIA without removing the OpenAI key. Redeploy after changing Vercel environment variables. Before enabling pipeline v2 in production, complete the migration and watchdog setup described below.
-- OpenAI briefings use up to 20 selected stories and bounded excerpts from readable article text. Full-text source packets are frozen with the job so retries use the same evidence. The reader still publishes a fallback briefing before the AI request; AI quality and latency should be checked on real runs after the key is added.
-- Keep `DIGEST_PIPELINE_V2_ENABLED=false` until the v2 migration and the single Supabase watchdog are installed. The flag affects new runs only.
-
-## Supabase Setup
-
-Apply migrations in numeric order:
-
-```text
-infra/supabase/migrations/001_reader_schema.sql
-infra/supabase/migrations/003_harden_reader_functions.sql
-infra/supabase/migrations/004_move_reader_allowlist_private.sql
-infra/supabase/migrations/005_hosted_pipeline_schema.sql
-infra/supabase/migrations/006_reader_digest_settings.sql
-infra/supabase/migrations/007_reader_sources_and_feedback.sql
-infra/supabase/migrations/008_expand_reader_source_catalog.sql
-infra/supabase/migrations/009_add_digest_summaries.sql
-infra/supabase/migrations/010_durable_personalized_feed.sql
-infra/supabase/migrations/011_digest_quality_controls.sql
-infra/supabase/migrations/012_digest_intelligence_foundation.sql
-infra/supabase/migrations/013_recommendation_observability.sql
-infra/supabase/migrations/014_source_identity_and_attribution.sql
-infra/supabase/migrations/015_source_portfolio.sql
-infra/supabase/migrations/016_reader_preference_signals.sql
-infra/supabase/migrations/017_source_discovery.sql
-infra/supabase/migrations/018_post_migration_advisor_fixes.sql
-infra/supabase/migrations/019_reader_notes.sql
-infra/supabase/migrations/20260820173904_enable_nemotron_summaries.sql
-infra/supabase/migrations/20260907093203_digest_reliability_v2.sql
-infra/supabase/migrations/20260913150203_brief_validation_report.sql
-infra/supabase/migrations/20260924133701_expand_digest_summary_reading_time.sql
-```
-
-Apply all migrations before deploying the current reader code. Migration `018` contains the RLS and index optimizations required after migrations `013`–`017`.
-
-Then:
-
-1. Insert the reader email into `private.allowed_reader_emails`.
-2. Create a Supabase Auth user for that email.
-3. Add the callback URLs in Supabase Auth settings:
-
-```text
-http://127.0.0.1:3000/auth/callback
-https://your-vercel-domain.vercel.app/auth/callback
-```
-
-## Local Development
-
-```bash
+cp .env.example apps/reader/.env
 corepack enable
 pnpm install --frozen-lockfile
 pnpm dev:reader
 ```
 
-Or use Docker Compose:
+With Docker Compose, put the environment file in the repository root, fill it in, and start the reader container.
 
 ```bash
+cp .env.example .env
 docker compose up --build reader
 ```
 
-Open `http://127.0.0.1:3000`.
+Open [the local reader](http://127.0.0.1:3000), sign in with the approved account, and select **Fetch news** on the Today screen.
 
-## Validation
+### Environment variables
+
+| Variables | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase project URL and client key. |
+| `SUPABASE_SERVICE_ROLE_KEY`, `INGEST_SECRET`, `CRON_SECRET` | Required server-side credentials for database access, ingestion, and the digest worker. |
+| `ALLOWED_READER_EMAILS` | Comma-separated list of approved email addresses. |
+| `NEXT_PUBLIC_APP_URL` | Base URL used by the worker to schedule continuation. Defaults to `http://127.0.0.1:3000`. Set it to the deployed URL on Vercel. |
+| `DIGEST_RUN_RETENTION_LIMIT` | Number of finished runs to retain. Defaults to 100. |
+| `DIGEST_PIPELINE_V2_ENABLED` | Defaults to `false`. Set it to `true` for new v2 runs after installing and verifying the watchdog. |
+| `NVIDIA_API_KEY`, `NVIDIA_API_URL`, `NVIDIA_MODEL`, `NVIDIA_FALLBACK_MODEL` | Optional AI previews and summaries. The template shows the default API endpoint and models. |
+| `OPENAI_API_KEY`, `DIGEST_BRIEF_OPENAI_MODEL`, `DIGEST_BRIEF_OPENAI_ENABLED` | Optional OpenAI daily briefings in v2 when AI summaries are enabled in the reader. The model defaults to `gpt-6-luna`. Set `DIGEST_BRIEF_OPENAI_ENABLED=false` to route new briefing jobs to NVIDIA when configured. |
+
+Keep both AI API keys and the server-side credentials out of browser-exposed environment variables. A v2 OpenAI job stores its model and bounded excerpts for up to 20 selected stories so retries use the same inputs. Other OpenAI models need Responses API support for low reasoning effort and JSON Schema outputs. Cost estimates are currently implemented for `gpt-6-luna`.
+
+### Checks
 
 ```bash
 pnpm test:reader
@@ -168,54 +98,42 @@ pnpm build:reader
 pnpm knip
 ```
 
-The Vercel build uses:
+[Reader CI](.github/workflows/reader-ci.yml) runs a production dependency audit, type check, and build on pull requests and pushes to `main`.
 
-```json
-{
-  "installCommand": "pnpm install --frozen-lockfile",
-  "buildCommand": "pnpm build",
-  "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" != \"main\" ]"
-}
-```
+## Deploy to Vercel
 
-## Vercel Deployment
+1. Apply the Supabase migrations and configure Auth as described above.
+2. Import the GitHub repository into Vercel, using the repository root as the project root.
+3. Set the required environment variables, with `NEXT_PUBLIC_APP_URL` pointing to the deployed reader. Redeploy after changing variables.
+4. Deploy from `main`. [The Vercel configuration](vercel.json) skips builds on other branches.
 
-1. Import the GitHub repository into Vercel.
-2. Use the repository root containing `vercel.json`.
-3. Set the environment variables listed above.
-4. Deploy from `main`.
+Vercel Cron calls `GET /api/digest-runs/advance` at **06:00 UTC** each day using `CRON_SECRET`. The endpoint schedules a background check that advances a run if one is active.
 
-Pushes to non-`main` branches are ignored by Vercel.
+### Enable and operate pipeline v2
 
-Vercel Cron invokes:
+Enable `pg_cron`, `pg_net`, and Vault in Supabase. Store the same `CRON_SECRET` in Vault, then run [the watchdog installer](infra/supabase/install-digest-watchdog.sql) with the `psql` variables `app_url` (deployed base URL without a trailing slash) and `cron_secret_name` (the secret's name in Vault). Verify the `digest-stage-watchdog-v2` job in Supabase Cron and check its HTTP response during an active run before enabling v2.
 
-```text
-GET /api/digest-runs/advance
-Authorization: Bearer $CRON_SECRET
-```
+The **Retry AI** action reuses the saved input and reruns the briefing and finalization stages. To roll back, set `DIGEST_PIPELINE_V2_ENABLED=false` for new runs and keep the v2 schema, worker, and watchdog available until existing v2 runs finish.
 
-The configured schedule is once daily at 06:00 UTC:
+### Data retention
 
-```text
-0 6 * * *
-```
+After enabling `pg_cron`, the maintenance installers configure separate daily jobs. Each processes up to 5,000 rows per table per run.
 
-## Operations
+| Job | Schedule (UTC) | What it removes |
+| --- | --- | --- |
+| [Digest data maintenance](infra/supabase/install-digest-maintenance.sql) | 03:10 | Temporary stage data after one day for successful runs or seven days for cancelled runs. It also removes unsaved stories without notes 90 days after their last selection, feed events after 180 days, and cron logs after seven days. |
+| Pipeline memory maintenance (`infra/supabase/install-pipeline-memory-maintenance.sql`) | 03:30 | Unselected recommendation decisions older than 30 days from successful or cancelled runs, plus unused story clusters and unlinked articles older than 90 days. The job skips cleanup when a digest is active or another cleanup is running. |
 
-Start a digest from the reader UI with `Run digest`. The UI creates and observes runs; Vercel Cron advances the pipeline.
+Saved stories, notes, and frozen briefing inputs are preserved by these jobs. Story clusters linked from preferences, feedback, impressions, snapshots, or selected recommendations are protected by pipeline memory maintenance. PostgreSQL autovacuum makes deleted space reusable. Check Supabase Cron history for job failures.
 
-Completed digest runs are pruned automatically when a run starts or finishes. The default keeps the newest 100 completed runs.
+For stored-text cleanup after parser changes, run `node --env-file=.env scripts/cleanup-text.mjs` from `apps/reader` with the environment file for the intended Supabase project.
 
-To sanitize existing stored text after changing HTML cleanup logic:
+## Repository map
 
-```bash
-pnpm --dir apps/reader cleanup:text
-```
-
-Run cleanup commands only against the intended Supabase project.
-
-### Digest v2 recovery and rollback
-
-Enable `pg_cron`, `pg_net`, and Vault, store `CRON_SECRET` in Vault, then run `infra/supabase/install-digest-watchdog.sql` with the production application URL and Vault secret name. Verify the `digest-stage-watchdog-v2` row and its HTTP responses before enabling v2. Manual AI retry preserves the frozen input and requeues only `ai_brief` plus finalization.
-
-Rollback by disabling creation of new v2 runs. Keep the compatible worker and watchdog running until existing v2 runs are terminal; do not drop the additive schema. Cleanup can be disabled independently.
+| Path | Contents |
+| --- | --- |
+| [`apps/reader/app`](apps/reader/app/) | Reader screens, authentication, and API routes. |
+| [`apps/reader/lib/digest-builder`](apps/reader/lib/digest-builder/) | Fetching, normalization, clustering, enrichment, ranking, and publication stages. |
+| [`infra/supabase/migrations`](infra/supabase/migrations/) | Database schema, migrations, and access policies. |
+| [`config/rss-sources.json`](config/rss-sources.json) | Bootstrap feed catalog. |
+| [`CONTEXT.md`](CONTEXT.md) and [`docs/adr`](docs/adr/) | Domain terminology and architecture decisions. |
