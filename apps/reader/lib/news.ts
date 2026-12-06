@@ -82,6 +82,8 @@ export type NewsItemWithState = {
   cachedArticle?: CachedArticle | null;
 };
 
+export type NewsItemInteractions = Pick<NewsItemWithState, "feedback" | "feedbackReason" | "noteCount">;
+
 type NewsItemRow = Pick<
   Database["public"]["Tables"]["news_items"]["Row"],
   | "id"
@@ -248,6 +250,40 @@ function newsItemWithState(
     evidence,
     noteCount,
   };
+}
+
+export async function getReaderNewsItemInteractions(
+  userId: string,
+  items: Pick<NewsItemRow, "id" | "story_cluster_id">[],
+): Promise<Record<string, NewsItemInteractions>> {
+  if (!items.length) return {};
+
+  const supabase = createSupabaseAdminClient();
+  const itemIds = items.map((item) => item.id);
+  const clusterIds = [...new Set(items.flatMap((item) => item.story_cluster_id ? [item.story_cluster_id] : []))];
+  const [{ data: storyFeedback, error: storyError }, { data: itemFeedback, error: itemError }, noteCounts] = await Promise.all([
+    clusterIds.length
+      ? supabase.from("reader_story_feedback").select("story_cluster_id, sentiment, reason").eq("user_id", userId).in("story_cluster_id", clusterIds)
+      : { data: [], error: null },
+    supabase.from("reader_item_feedback").select("news_item_id, sentiment").eq("user_id", userId).in("news_item_id", itemIds),
+    getReaderNoteCounts(userId, itemIds),
+  ]);
+
+  if (storyError && !isReaderFeedbackSchemaError(storyError)) throw storyError;
+  if (itemError && !isReaderFeedbackSchemaError(itemError)) throw itemError;
+
+  const feedbackByClusterId = new Map((storyFeedback ?? []).map((row) => [row.story_cluster_id, row]));
+  const feedbackByItemId = new Map((itemFeedback ?? []).map((row) => [row.news_item_id, row.sentiment]));
+
+  return Object.fromEntries(items.map((item) => {
+    const story = item.story_cluster_id ? feedbackByClusterId.get(item.story_cluster_id) : undefined;
+    const legacySentiment = feedbackByItemId.get(item.id);
+    return [item.id, {
+      feedback: story?.sentiment ?? legacySentiment ?? null,
+      feedbackReason: story?.reason ?? (legacySentiment ? "topic" : null),
+      noteCount: noteCounts.get(item.id) ?? 0,
+    }];
+  }));
 }
 
 export async function getReaderNewsItems(userId: string): Promise<NewsItemWithState[]> {

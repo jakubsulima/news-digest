@@ -121,9 +121,9 @@ export function NewsItemFeedbackActions({
           : l("Więcej takich newsów", "More stories like this")}
         aria-pressed={activeFeedback === "more"}
         disabled={busy || pendingFeedback !== null}
-        onClick={() => void updateFeedback(activeFeedback === "more" ? null : "more", "topic")}
+        onClick={() => activeFeedback === "more" ? void updateFeedback(null, activeReason ?? "topic") : void updateFeedback("more")}
       >
-        {pendingFeedback === "more" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <ThumbsUp aria-hidden="true" />}
+        {pendingFeedback === "more" ? <Loader2 className="animate-spin" aria-hidden="true" /> : <ThumbsUp fill={likeOnly && activeFeedback === "more" ? "currentColor" : "none"} aria-hidden="true" />}
         {showLabels ? (
           <span>{likeOnly ? activeFeedback === "more" ? l("Polubiono", "Liked") : l("Lubię", "Like") : l("Więcej", "More")}</span>
         ) : null}
@@ -185,7 +185,7 @@ export function NewsItemFeedbackActions({
           ))}
         </div>
       ) : null}
-      {error ? <span className="text-xs text-destructive">{error}</span> : null}
+      {error ? <span className="text-xs text-destructive" role="alert">{error}</span> : null}
     </div>
   );
 }
