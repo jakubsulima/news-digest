@@ -4,6 +4,7 @@ import { fallbackDigestBrief } from "./ai-summary";
 import { DIGEST_BRIEF_PROMPT_VERSION, materializeBrief } from "./digest-brief-job";
 import type { Json } from "./database.types";
 import { readingTimeMinutesForDigestBrief } from "./digest-brief-text";
+import { getReaderNewsItemInteractions, type NewsItemInteractions } from "./news";
 import { createSupabaseAdminClient } from "./supabase";
 import type { EvidenceStatus } from "./evidence";
 import type { ReaderLocale } from "./reader-locale";
@@ -224,7 +225,10 @@ export function fallbackDigestBriefFromNews(items: DigestBriefFallbackArticle[])
   };
 }
 
-export async function getLatestDigestBrief(): Promise<DigestBrief | null> {
+export async function getLatestDigestBrief(userId: string): Promise<{
+  brief: DigestBrief;
+  interactionsByNewsItemId: Record<string, NewsItemInteractions>;
+} | null> {
   const supabase = createSupabaseAdminClient();
   const { data, error } = await supabase
     .from("digest_summaries")
@@ -255,11 +259,12 @@ export async function getLatestDigestBrief(): Promise<DigestBrief | null> {
     ...watchlist.flatMap((item) => item.references.map((reference) => reference.newsItemId)),
   ]));
   const sourceUrlByNewsItemId = new Map<string, string>();
+  let interactionsByNewsItemId: Record<string, NewsItemInteractions> = {};
 
   if (newsItemIds.length) {
     const { data: sourceRows, error: sourceError } = await supabase
       .from("news_items")
-      .select("id, source_url")
+      .select("id, source_url, story_cluster_id")
       .in("id", newsItemIds);
 
     if (sourceError) throw sourceError;
@@ -267,6 +272,7 @@ export async function getLatestDigestBrief(): Promise<DigestBrief | null> {
     for (const row of sourceRows) {
       sourceUrlByNewsItemId.set(row.id, row.source_url);
     }
+    interactionsByNewsItemId = await getReaderNewsItemInteractions(userId, sourceRows);
   }
 
   const withSourceUrl = <T extends { newsItemId: string; sourceUrl: string | null }>(item: T): T => ({
@@ -290,17 +296,20 @@ export async function getLatestDigestBrief(): Promise<DigestBrief | null> {
     .map(({ newsItemId, source, sourceUrl, title, whatHappened }) => ({ newsItemId, source, sourceUrl, title, whatHappened }));
 
   return {
-    coverageNote,
-    digestDate: data.digest_date,
-    generationKind: data.generation_kind,
-    generationReason: data.generation_reason,
-    createdAt: data.created_at,
-    digestRunId: data.digest_run_id,
-    highlights: linkedHighlights,
-    readingTimeMinutes: readingTimeMinutesForDigestBrief({ coverageNote, sections: linkedSections, summary, watchlist: linkedWatchlist }),
-    sections: linkedSections,
-    summary,
-    summaryReferences,
-    watchlist: linkedWatchlist,
+    brief: {
+      coverageNote,
+      digestDate: data.digest_date,
+      generationKind: data.generation_kind,
+      generationReason: data.generation_reason,
+      createdAt: data.created_at,
+      digestRunId: data.digest_run_id,
+      highlights: linkedHighlights,
+      readingTimeMinutes: readingTimeMinutesForDigestBrief({ coverageNote, sections: linkedSections, summary, watchlist: linkedWatchlist }),
+      sections: linkedSections,
+      summary,
+      summaryReferences,
+      watchlist: linkedWatchlist,
+    },
+    interactionsByNewsItemId,
   };
 }

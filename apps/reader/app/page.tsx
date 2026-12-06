@@ -25,9 +25,9 @@ async function signOut() {
 
 export default async function HomePage() {
   const user = await requireCurrentReader();
-  const [digestRun, digestBrief, feedPage, locale] = await Promise.all([
+  const [digestRun, storedBrief, feedPage, locale] = await Promise.all([
     getDigestRunStatus(),
-    getLatestDigestBrief(),
+    getLatestDigestBrief(user.id),
     getReaderFeedPage(user.id, {
       feed: "all",
       period: "latest",
@@ -37,15 +37,13 @@ export default async function HomePage() {
     getReaderLocale(),
   ]);
   const allInitialItems = Object.values(feedPage.grouped).flat();
-  const interactionsByNewsItemId = Object.fromEntries(
+  const brief = storedBrief?.brief ?? fallbackDigestBriefFromNews(allInitialItems);
+  const interactionsByNewsItemId = storedBrief?.interactionsByNewsItemId ?? Object.fromEntries(
     allInitialItems.map((item) => [item.id, {
       feedback: item.feedback,
       feedbackReason: item.feedbackReason,
       noteCount: item.noteCount,
     }]),
-  );
-  const brief = digestBrief || fallbackDigestBriefFromNews(
-    allInitialItems,
   );
   const digestDateLabel = brief
     ? new Intl.DateTimeFormat(localeTag(locale), {
