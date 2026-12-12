@@ -152,6 +152,65 @@ export function DigestBriefCard({ brief, canRetryAi = false, interactionsByNewsI
       </div>
 
       <div className="px-4 py-6 md:px-7 md:py-8">
+        <BriefAnalysis brief={brief} />
+
+        {additionalHighlights.length ? (
+          <section className="-mx-4 mt-8 border-t md:-mx-7 md:mt-10" aria-labelledby="brief-highlights-heading">
+            <h2 id="brief-highlights-heading" className="px-4 pb-2 pt-5 text-lg font-semibold md:px-7 md:pt-6">
+              {l("Pozostałe ważne", "More top stories")}
+            </h2>
+            <BriefHighlights highlights={additionalHighlights} />
+            <div className="hidden border-t px-4 py-4 md:block md:px-7">
+              <Link
+                href="/news"
+                className={buttonVariants({ variant: "outline", size: "lg", className: "h-11 w-full md:w-auto" })}
+              >
+                {l("Wszystkie newsy", "All news")}
+                <ArrowRight aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
+        ) : null}
+      </div>
+    </section>
+    </SourceActionsProvider>
+  );
+}
+
+export function TodayBrief({ brief, interactionsByNewsItemId, total }: DigestBriefProps & { total: number }) {
+  const l = useLocalize();
+  const coverage = new Set([
+    ...brief.highlights.map(h => h.newsItemId),
+    ...brief.sections.flatMap(s => s.paragraphs.flatMap(p => p.references.map(r => r.newsItemId))),
+    ...brief.watchlist.flatMap(w => w.references.map(r => r.newsItemId)),
+  ]).size;
+  return (
+    <SourceActionsProvider key={brief.createdAt ?? brief.digestDate} initial={interactionsByNewsItemId}>
+      <section className="my-5 rounded-xl bg-muted/60 p-4 [overflow-wrap:anywhere]">
+        <h2 className="font-semibold">{brief.scope === "day"
+          ? l("Podsumowanie dnia", "Daily summary")
+          : l("Podsumowanie ostatniego pobrania", "Latest briefing")}</h2>
+        <p className="mt-2 leading-relaxed" lang="pl">{brief.summary}</p>
+        <ReferenceLinks references={brief.summaryReferences} label={l("Źródła podsumowania", "Summary sources")} />
+        {coverage < total && <p className="mt-2 text-xs text-muted-foreground">
+          {l("Zakres", "Coverage")} · {coverage} / {total}
+        </p>}
+        {(brief.sections.length > 0 || brief.watchlist.length > 0) && (
+          <details className="mt-3">
+            <summary className="cursor-pointer text-sm font-medium text-primary">
+              {l("Pełna analiza i co obserwować", "Full analysis and what to watch")} · {brief.readingTimeMinutes} min
+            </summary>
+            <div className="mt-5"><BriefAnalysis brief={brief} /></div>
+          </details>
+        )}
+      </section>
+    </SourceActionsProvider>
+  );
+}
+
+function BriefAnalysis({ brief }: { brief: DigestBrief }) {
+  const l = useLocalize();
+  return (
         <div className="grid gap-8 md:gap-10">
           {brief.sections.map((section) => (
             <article key={`${section.category}-${section.title}`}>
@@ -199,26 +258,6 @@ export function DigestBriefCard({ brief, canRetryAi = false, interactionsByNewsI
           </p>
         </div>
 
-        {additionalHighlights.length ? (
-          <section className="-mx-4 mt-8 border-t md:-mx-7 md:mt-10" aria-labelledby="brief-highlights-heading">
-            <h2 id="brief-highlights-heading" className="px-4 pb-2 pt-5 text-lg font-semibold md:px-7 md:pt-6">
-              {l("Pozostałe ważne", "More top stories")}
-            </h2>
-            <BriefHighlights highlights={additionalHighlights} />
-            <div className="hidden border-t px-4 py-4 md:block md:px-7">
-              <Link
-                href="/news"
-                className={buttonVariants({ variant: "outline", size: "lg", className: "h-11 w-full md:w-auto" })}
-              >
-                {l("Wszystkie newsy", "All news")}
-                <ArrowRight aria-hidden="true" />
-              </Link>
-            </div>
-          </section>
-        ) : null}
-      </div>
-    </section>
-    </SourceActionsProvider>
   );
 }
 
@@ -316,7 +355,7 @@ function ReferenceLinks({
     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs leading-5 text-muted-foreground" aria-label={label ?? l("Źródła akapitu", "Paragraph sources")}>
       <span className="font-semibold text-foreground/60">{l("Źródła:", "Sources:")}</span>
       {references.map((reference) => (
-        <span key={reference.newsItemId} className="group inline-flex items-center gap-1">
+        <span key={reference.newsItemId} className="group inline-flex max-w-full flex-wrap items-center gap-1">
         <a
           key={reference.newsItemId}
           href={reference.sourceUrl ?? `/news/${reference.newsItemId}?from=%2F`}

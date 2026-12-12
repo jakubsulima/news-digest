@@ -10,6 +10,7 @@ import type { EvidenceStatus } from "./evidence";
 import type { ReaderLocale } from "./reader-locale";
 
 export type DigestBriefHighlight = {
+  publicationId?: string;
   newsItemId: string;
   source: string;
   sourceUrl: string | null;
@@ -265,19 +266,34 @@ export async function getLatestDigestBrief(userId: string, version?: string): Pr
   const sourceUrlByNewsItemId = new Map<string, string>();
   let interactionsByNewsItemId: Record<string, NewsItemInteractions> = {};
 
+  const publicationIds = new Map<string, string>();
   if (newsItemIds.length) {
+    // A day briefing can cite an earlier run. Freeze the same cutoff as the day list.
+    const cutoff = version && scope === "day"
+      ? await supabase.from("digest_publications").select("published_at")
+          .eq("digest_run_id", version).limit(1).maybeSingle()
+      : null;
+    if (cutoff?.error) throw cutoff.error;
+    const publications = supabase.from("digest_publications")
+      .select("news_item_id,story_cluster_id,digest_run_id,card")
+      .in("news_item_id", newsItemIds);
     const result = version
-      ? await supabase.from("digest_publications").select("news_item_id,story_cluster_id,card").eq("digest_run_id",version).in("news_item_id",newsItemIds)
+      ? cutoff?.data
+        ? await publications.eq("report_date", data.digest_date).lte("published_at", cutoff.data.published_at)
+            .order("published_at", { ascending: false })
+        : await publications.eq("digest_run_id", version)
       : await supabase.from("news_items").select("id,source_url,story_cluster_id").in("id",newsItemIds);
     if (result.error) throw result.error;
-    const sourceRows=result.data.map(row=>{
+    const sourceRows = result.data.flatMap(row => {
       if ("id" in row) {
-        sourceUrlByNewsItemId.set(row.id,row.source_url);
-        return row;
+        sourceUrlByNewsItemId.set(row.id, row.source_url);
+        return [{ id: row.id, story_cluster_id: row.story_cluster_id }];
       }
-      const url=(row.card as {source_url?:string}).source_url;
-      if(url) sourceUrlByNewsItemId.set(row.news_item_id,url);
-      return {id:row.news_item_id,story_cluster_id:row.story_cluster_id};
+      if (publicationIds.has(row.news_item_id)) return [];
+      publicationIds.set(row.news_item_id, row.digest_run_id);
+      const url = (row.card as {source_url?:string}).source_url;
+      if (url) sourceUrlByNewsItemId.set(row.news_item_id, url);
+      return [{ id: row.news_item_id, story_cluster_id: row.story_cluster_id }];
     });
     interactionsByNewsItemId = await getReaderNewsItemInteractions(userId, sourceRows);
   }
@@ -297,7 +313,10 @@ export async function getLatestDigestBrief(userId: string, version?: string): Pr
     ...item,
     references: item.references.map(withSourceUrl),
   }));
-  const linkedHighlights = highlights.map(withSourceUrl);
+  const linkedHighlights = highlights.map(highlight => ({
+    ...withSourceUrl(highlight),
+    publicationId: publicationIds.get(highlight.newsItemId),
+  }));
   const explicitlyLinkedSummaryHighlights = linkedHighlights.filter((highlight) => highlight.supportsSummary);
   const summaryReferences = (explicitlyLinkedSummaryHighlights.length ? explicitlyLinkedSummaryHighlights : linkedHighlights)
     .map(({ newsItemId, source, sourceUrl, title, whatHappened }) => ({ newsItemId, source, sourceUrl, title, whatHappened }));

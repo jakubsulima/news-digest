@@ -21,8 +21,7 @@ const NVIDIA_REQUEST_TIMEOUT_MS = 20_000;
 const DAILY_BRIEF_INITIAL_TIMEOUT_MS = 60_000;
 const FULL_BRIEF_MIN_WORDS = 280;
 const FULL_BRIEF_MAX_WORDS = 500;
-const LEAD_MIN_WORDS = 60;
-const LEAD_MAX_WORDS = 80;
+export const LEAD_INSTRUCTIONS = "Lead: 2–3 krótkie zdania. Wyjaśnij wspólny kontekst lub następstwa potwierdzone w źródłach. Nie wyliczaj nagłówków ani nie łącz niezależnych zdarzeń na siłę. W razie braku związku rozwiń główny fakt. Przypisy podaj tylko w summaryArticleIndexes. Fikcyjny przykład formy dla informacji o nocnych kursach i remoncie dworca: „W weekend pasażerowie będą mogli dojechać na lotnisko także nocą. Na dworcu muszą przewidzieć więcej czasu na przesiadkę z powodu zamknięcia wejścia.”, summaryArticleIndexes=[0,1]. Nie przenoś tych danych do odpowiedzi. W whatHappened podaj jedno zdanie uzupełniające tytuł.";
 const SECTION_MIN_WORDS = 60;
 const SECTION_MAX_WORDS = 110;
 const DAILY_BRIEF_MAX_SOURCE_ARTICLES = 10;
@@ -419,7 +418,7 @@ export function parseDigestBriefJson(content: string, articleCount: number): Nvi
     }
 
     const brief = parsed as Record<string, unknown>;
-    const summary = boundedString(brief.summary, 1_000, LEAD_MAX_WORDS);
+    const summary = requiredString(brief.summary);
     const coverageNote = boundedString(brief.coverageNote, 420, 25);
 
     if (!summary || !coverageNote || !Array.isArray(brief.highlights) || !Array.isArray(brief.sections)) {
@@ -518,7 +517,7 @@ export function validateDigestBriefQuality(brief: NvidiaDigestBrief) {
     if (seenSectionArticleIndexes.has(articleIndex)) repeatedSectionArticleIndexes.add(articleIndex);
     seenSectionArticleIndexes.add(articleIndex);
   }
-  const leadWords = wordCount(brief.summary);
+  const sentences = Array.from(new Intl.Segmenter("pl", { granularity: "sentence" }).segment(brief.summary));
   const sectionWordCounts = brief.sections.map((section) =>
     wordCount(section.paragraphs.map((paragraph) => paragraph.text).join(" ")),
   );
@@ -535,8 +534,8 @@ export function validateDigestBriefQuality(brief: NvidiaDigestBrief) {
     brief.coverageNote,
   ].join(" ").split(/\s+/).filter(Boolean).length;
 
-  if (leadWords < LEAD_MIN_WORDS || leadWords > LEAD_MAX_WORDS) {
-    warnings.push(`lead should contain ${LEAD_MIN_WORDS}-${LEAD_MAX_WORDS} words`);
+  if (sentences.length < 2 || sentences.length > 3) {
+    warnings.push("Lead should contain 2–3 sentences.");
   }
   if (brief.sections.length > 6) {
     warnings.push("briefing should contain no more than 6 story-focused sections");
@@ -644,7 +643,7 @@ Zwróć wyłącznie poprawny JSON, bez markdownu.`;
     '{"summary":"lead","summaryArticleIndexes":[0],"highlights":[{"articleIndex":0,"whatHappened":"","whyItMatters":""}],"sections":[{"category":"","title":"","paragraphs":[{"text":"","articleIndexes":[0]}]}],"watchlist":[],"coverageNote":""}';
   const requirements = `
 Wymagania redakcyjne:
-- summary to lead o długości 60–80 słów dla co najmniej 3 historii, a przy 1–2 historiach krótszy: podaj najważniejsze fakty i najwyżej jedną rzeczywiście udokumentowaną zależność;
+- ${LEAD_INSTRUCTIONS}
 - summaryArticleIndexes zawiera wszystkie i tylko te techniczne ID materiałów, które potwierdzają informacje w summary; każde z tych ID musi też wystąpić jako articleIndex w highlights, aby źródło było widoczne na głównej stronie;
 - highlights to 3–4 najważniejsze fakty; whatHappened odpowiada konkretnie „kto zrobił co”, a whyItMatters nazywa podmiot dotknięty zmianą i mechanizm wpływu; jeśli nie da się tego wyjaśnić konkretnie, opisz tylko bezpośrednie znaczenie faktu;
 - sections to 2–6 sekcji opartych na konkretnych historiach; jedna sekcja opisuje jedną historię lub kilka źródeł o tym samym zdarzeniu, zwykle w 60–110 słowach; wybierz najważniejsze historie zamiast łączyć wszystkie wejścia;

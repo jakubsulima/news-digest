@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, CalendarDays, Check, Circle, Download, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
+import { TodaySources } from "./today-sources";
+import { Ellipsis, Activity, CalendarDays, Check, Circle, Download, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
 
 import { useLocalize, useReaderLocale } from "@/components/reader-locale-provider";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +30,9 @@ type DigestRun = {
   briefJob?: { status: string; reason: string | null; completed_at: string | null } | null;
 };
 
-type DigestRunPanelProps = {
+export type DigestRunPanelProps = {
+  heading?: ReactNode;
+  failures?: string[];
   initialRun: DigestRun | null;
   retrySlot?: ReactNode;
   storyCount?: number;
@@ -98,7 +101,7 @@ async function readApiPayload<T>(response: Response, fallbackError: string): Pro
   }
 }
 
-export function DigestRunPanel({ initialRun, retrySlot, storyCount }: DigestRunPanelProps) {
+export function DigestRunPanel({ initialRun, retrySlot, storyCount, heading, failures }: DigestRunPanelProps) {
   const router = useRouter();
   const locale = useReaderLocale();
   const l = useLocalize();
@@ -263,6 +266,52 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount }: DigestRunP
       document.removeEventListener("visibilitychange", resumeIfVisible);
     };
   }, [active, advanceRun, isResetting, isStarting, l, refreshRun]);
+
+  const [menu, setMenu] = useState(false);
+  if (heading) {
+    const failed = run?.status === "failed";
+    return (
+      <header className="mt-3 flex flex-wrap items-center gap-1">
+        <div className="mr-auto">{heading}</div>
+        <Button variant="outline" onClick={startRun} disabled={active || isStarting || failed}>
+          {active || isStarting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
+          {active ? l("Pobieranie", "Fetching") : l("Odśwież", "Refresh")}
+        </Button>
+        <Button variant="ghost" size="icon-lg" aria-expanded={menu} onClick={() => setMenu(!menu)}
+          aria-label={l("Źródła i pobieranie", "Sources and download")}>
+          <Ellipsis />
+        </Button>
+        {(visibleError || failed || (!active && retrySlot)) && (
+          <div role="alert" className="mt-2 flex w-full flex-wrap items-center gap-2 text-sm text-destructive">
+            {visibleError || (failed ? l("Pobieranie nie powiodło się.", "Download failed.")
+              : l("Brak podsumowania AI.", "AI briefing unavailable."))}
+            {!active && retrySlot}
+            {failed && <Button variant="outline" onClick={resetRun} disabled={isResetting}>
+              {l("Wyczyść błąd", "Clear error")}
+            </Button>}
+          </div>
+        )}
+        {menu && (
+          <div className="mt-2 grid w-full min-w-0 gap-3 rounded-xl border p-3 text-sm [overflow-wrap:anywhere]">
+            <p role="status">{run?.report_date} · {formatRunStatus(run?.status ?? null, locale)}
+              {active && " · " + currentCopy?.verb + " · " + progress + "%"}
+            </p>
+            {sortedStages.length > 0 && <ol className="flex flex-wrap gap-2 text-xs">
+              {sortedStages.map(stage => <li key={stage.id} className="rounded bg-muted p-2">
+                {stageCopy(stage.stage_name, locale).label} · {stage.status === "skipped"
+                  ? l("Pominięto", "Skipped") : formatRunStatus(stage.status, locale)}
+              </li>)}
+            </ol>}
+            {active && <Button variant="outline" onClick={resetRun} disabled={isResetting}>
+              {l("Anuluj pobieranie", "Cancel download")}
+            </Button>}
+            {!!failures?.length && <p>{l("Niedostępne źródła", "Unavailable sources")} · {failures.join(", ")}</p>}
+            <TodaySources />
+          </div>
+        )}
+      </header>
+    );
+  }
 
   if (!active && run?.status !== "failed") {
     const copy=run?.status==="cancelled" ? l("Pobieranie przerwane","Interrupted")
