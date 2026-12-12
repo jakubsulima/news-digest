@@ -8,7 +8,8 @@ on:
 
 jobs:
   reader:
-    runs-on: ubuntu-latest
+    # Playwright 1.58.2 supports Ubuntu 24.04. Keep the runner version explicit.
+    runs-on: ubuntu-24.04
     env:
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-anon-key
