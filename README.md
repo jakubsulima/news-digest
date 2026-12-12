@@ -13,7 +13,7 @@ Daily News Digest groups articles about the same event, ranks the resulting stor
 
 ## Today rollout
 
-The Today screen combines successful publications for the Warsaw reporting day. Apply the [daily publication migration](infra/supabase/migrations/20261211204843_daily_publications.sql) before starting this version. Set `READER_TODAY=off` to keep the previous home screen while verifying the new publication records. See the [rollout notes, pilot results and test instructions in Polish](docs/2026-12-12-dzisiaj.md) for the other feature flags and their defaults.
+The Today screen combines successful publications for the Warsaw reporting day. Apply the [daily publication migration](infra/supabase/migrations/20261212063157_daily_publications.sql) before starting this version. Set `READER_TODAY=off` to keep the previous home screen while verifying the new publication records. See the [rollout notes, pilot results and test instructions in Polish](docs/2026-12-12-dzisiaj.md) for the other feature flags and their defaults.
 
 ## What you can do
 
