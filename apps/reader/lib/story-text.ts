@@ -29,3 +29,23 @@ export function storyFact(text: string, ...titles: string[]) {
     ) ?? ""
   );
 }
+
+export function storyPreview(
+  item: { title: string; summary: string; language?: string; limited: boolean },
+  translation: { title: string; summary: string } | null,
+  highlight: { whatHappened: string; whyItMatters: string } | undefined,
+  paragraph: string,
+  lead: string,
+) {
+  const title = translation?.title || item.title;
+  const titles = [title, item.title];
+  const fact = !item.limited && highlight ? storyFact(highlight.whatHappened, ...titles) : "";
+  const polish = fact || translation?.summary || (item.language === "pl" ? item.summary : "") ||
+    (!item.limited && storyFact(paragraph, ...titles));
+  const description = polish || item.summary;
+  const why = highlight?.whyItMatters.trim() ?? "";
+  const impact = why && polish && !item.limited && !/^Selected as\b/i.test(why)
+    ? storyFact(why, ...titles, description, ...storyText(lead))
+    : "";
+  return { title, description, impact };
+}

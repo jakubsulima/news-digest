@@ -21,6 +21,7 @@ export type DigestBriefHighlight = {
 };
 
 export type DigestBriefReference = {
+  publicationId?: string;
   newsItemId: string;
   source: string;
   sourceUrl: string | null;
@@ -306,7 +307,10 @@ export async function getLatestDigestBrief(userId: string, version?: string): Pr
     ...section,
     paragraphs: section.paragraphs.map((paragraph) => ({
       ...paragraph,
-      references: paragraph.references.map(withSourceUrl),
+      references: paragraph.references.map(reference => ({
+        ...withSourceUrl(reference),
+        publicationId: publicationIds.get(reference.newsItemId),
+      })),
     })),
   }));
   const linkedWatchlist = watchlist.map((item) => ({
