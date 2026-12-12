@@ -59,6 +59,7 @@ begin
     select item.id
     from public.news_items item
     where item.last_selected_at < now() - interval '90 days'
+      and not exists (select from public.digest_publications p where p.news_item_id=item.id)
       and not exists (
         select 1 from public.reader_item_states state
         where state.news_item_id = item.id and state.saved_at is not null

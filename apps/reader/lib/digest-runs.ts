@@ -152,8 +152,49 @@ export async function getDigestRunById(digestRunId: string): Promise<DigestRunOv
   return hydrateRun(data);
 }
 
-export async function getDigestRunStatus(): Promise<DigestRunOverview | null> {
-  return (await getActiveDigestRun()) || getLatestDigestRun();
+export function readerRunStatus(run: DigestRunOverview | null) {
+  return (
+    run && {
+      id: run.id,
+      status: run.status,
+      report_date: run.report_date,
+      briefJob: run.briefJob,
+      pipelineVersion: digestPipelineVersion(run.metadata),
+      stages: run.stages.map(({ id, status, stage_name, error_message }) => ({
+        id,
+        status,
+        stage_name,
+        error_message,
+      })),
+    }
+  );
+}
+
+export async function getDigestRunStatus() {
+  const db = createSupabaseAdminClient();
+  const { data: run, error } = await db
+    .from("digest_runs")
+    .select("id,status,report_date,metadata")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  if (!run) return null;
+  const [stages, job] = await Promise.all([
+    db.from("pipeline_stage_runs").select("id,status,stage_name,error_message").eq("digest_run_id", run.id),
+    db.from("digest_brief_jobs").select("status,reason,completed_at").eq("digest_run_id", run.id).maybeSingle(),
+  ]);
+  if (stages.error || job.error) throw stages.error || job.error;
+  const pipelineVersion = digestPipelineVersion(run.metadata);
+  const names = digestStageNames(pipelineVersion);
+  return {
+    id: run.id,
+    status: run.status,
+    report_date: run.report_date,
+    briefJob: job.data,
+    pipelineVersion,
+    stages: stages.data.sort((a, b) => names.indexOf(a.stage_name) - names.indexOf(b.stage_name)),
+  };
 }
 
 export async function retryFailedDigestRun(digestRunId: string): Promise<DigestRunOverview | null> {

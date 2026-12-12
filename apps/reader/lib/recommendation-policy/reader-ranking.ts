@@ -34,6 +34,7 @@ export function rankReaderRecommendations(
   let ordered = [...scored].sort((left, right) => {
     if (sort === "latest") {
       return timestamp(right.candidate.selectedAt) - timestamp(left.candidate.selectedAt) ||
+        timestamp(right.candidate.firstSelectedAt??null)-timestamp(left.candidate.firstSelectedAt??null) ||
         left.candidate.id.localeCompare(right.candidate.id);
     }
     if (sort === "top") {

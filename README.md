@@ -11,6 +11,10 @@ Daily News Digest groups articles about the same event, ranks the resulting stor
   <img src="audit-mobile/16-news-dark-final.png" width="240" alt="News screen in dark mode with feed filters and ranked stories">
 </p>
 
+## Today rollout
+
+The Today screen combines successful publications for the Warsaw reporting day. Apply the [daily publication migration](infra/supabase/migrations/20261212063157_daily_publications.sql) before starting this version. Set `READER_TODAY=off` to keep the previous home screen while verifying the new publication records. See the [rollout notes, pilot results and test instructions in Polish](docs/2026-12-12-dzisiaj.md) for the other feature flags and their defaults.
+
 ## What you can do
 
 | Screen | What you can do |
@@ -98,7 +102,7 @@ pnpm build:reader
 pnpm knip
 ```
 
-[Reader CI](.github/workflows/reader-ci.yml) runs a production dependency audit, type check, and build on pull requests and pushes to `main`.
+[Reader CI](.github/workflows/reader-ci.yml) runs a production dependency audit, reader tests, type check, build, and Chromium checks on pull requests and pushes to `main`.
 
 ## Deploy to Vercel
 
@@ -117,12 +121,12 @@ The **Retry AI** action reuses the saved input and reruns the briefing and final
 
 ### Data retention
 
-After enabling `pg_cron`, the maintenance installers configure separate daily jobs. Each processes up to 5,000 rows per table per run.
+After enabling `pg_cron`, the maintenance installers configure separate daily jobs. Each processes up to 5,000 rows per table per run. The times below assume the default GMT setting for `cron.timezone`. [pg_cron settings](https://github.com/citusdata/pg_cron#extension-settings)
 
 | Job | Schedule (UTC) | What it removes |
 | --- | --- | --- |
 | [Digest data maintenance](infra/supabase/install-digest-maintenance.sql) | 03:10 | Temporary stage data after one day for successful runs or seven days for cancelled runs. It also removes unsaved stories without notes 90 days after their last selection, feed events after 180 days, and cron logs after seven days. |
-| Pipeline memory maintenance (`infra/supabase/install-pipeline-memory-maintenance.sql`) | 03:30 | Unselected recommendation decisions older than 30 days from successful or cancelled runs, plus unused story clusters and unlinked articles older than 90 days. The job skips cleanup when a digest is active or another cleanup is running. |
+| [Pipeline memory maintenance](infra/supabase/install-pipeline-memory-maintenance.sql) | 03:30 | Unselected recommendation decisions older than 30 days from successful or cancelled runs, plus unused story clusters and unlinked articles older than 90 days. The job skips cleanup while a digest run is queued or running, or while another invocation holds the pipeline memory cleanup lock. |
 
 Saved stories, notes, and frozen briefing inputs are preserved by these jobs. Story clusters linked from preferences, feedback, impressions, snapshots, or selected recommendations are protected by pipeline memory maintenance. PostgreSQL autovacuum makes deleted space reusable. Check Supabase Cron history for job failures.
 

@@ -55,6 +55,7 @@ export function AppNavbar({ email, mobileContext, signOut }: AppNavbarProps) {
 
             return (
               <Link
+                prefetch={false}
                 key={item.href}
                 href={item.href === "/news" ? newsHref : item.href}
                 className={cn(
@@ -72,7 +73,10 @@ export function AppNavbar({ email, mobileContext, signOut }: AppNavbarProps) {
 
         <div className="hidden items-center gap-1 border-l pl-2 md:flex">
           <ThemeToggle compact />
-          <form action={signOut}>
+          <form action={signOut} onSubmit={()=>{try{
+            sessionStorage.removeItem("reader-news-list-href-v1");
+            sessionStorage.removeItem("reader-news-list-state-v1");
+          }catch{ /* Storage disabled */ }}}>
             <Button variant="ghost" size="icon-lg" type="submit" title={l("Wyloguj się", "Sign out")} aria-label={l("Wyloguj się", "Sign out")}>
               <LogOut aria-hidden="true" />
             </Button>

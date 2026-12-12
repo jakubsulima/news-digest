@@ -1,5 +1,6 @@
 import "server-only";
 
+import {processCardJobs} from "./card-descriptions";
 import { runStageForRun } from "./digest-builder/stage-registry";
 import type { DigestRun, PipelineStageRun } from "./digest-builder/types";
 import { errorMessage } from "./digest-builder/utils";
@@ -38,11 +39,12 @@ async function advanceV2(run: Awaited<ReturnType<typeof getDigestRunById>> & {})
     if (result.aiBrief) {
       const commit = await rpc("commit_digest_brief", { p_kind: result.aiBrief.kind, p_lease_token: leaseToken, p_reason: result.aiBrief.reason, p_run_id: run.id, p_summary: result.aiBrief.brief });
       if (commit.error || commit.data !== true) throw commit.error || new Error("AI result commit lost its lease.");
-    } else {
+    } else if (!result.committed) {
       const finish = await rpc("finish_digest_stage", { p_error: null, p_lease_token: leaseToken, p_metrics: result.metrics ?? {}, p_next_attempt_at: result.nextAttemptAt ?? null, p_stage_id: stage.id, p_status: result.complete === false ? "queued" : "succeeded" });
       if (finish.error || finish.data !== true) throw finish.error || new Error("Stage completion lost its lease.");
     }
     if (stage.stage_name === "finalization") {
+      await processCardJobs().catch(()=>console.warn("Card translation pending"));
       return { runId: run.id, status: "succeeded", advancedStage: stage.stage_name, message: "Run finalized." };
     }
     return { runId: run.id, status: "running", advancedStage: stage.stage_name, message: result.message || `${stage.stage_name} succeeded.` };
@@ -206,7 +208,7 @@ export async function advanceDigestRun(digestRunId: string): Promise<AdvanceDige
     const result = await runStageForRun(claimedStage, run.id);
     const finishedAt = new Date().toISOString();
     const stageComplete = result.complete !== false;
-    const { error: stageError } = await supabase
+    const { error: stageError } = result.committed ? { error: null } : await supabase
       .from("pipeline_stage_runs")
       .update({
         finished_at: stageComplete ? finishedAt : null,
@@ -245,6 +247,7 @@ export async function advanceDigestRun(digestRunId: string): Promise<AdvanceDige
       }
 
       await pruneCompletedDigestRuns();
+      await processCardJobs().catch(()=>console.warn("Card translation pending"));
 
       return {
         runId: run.id,

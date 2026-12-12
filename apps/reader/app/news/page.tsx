@@ -53,9 +53,9 @@ export default async function NewsPage({ searchParams }: NewsPageProps) {
         <PageHeader
           backHref={null}
           title={localize(locale, "Wszystkie newsy", "All news")}
-          description={localize(locale, `${feedPage.totalCount} materiałów w wybranym widoku.`, `${feedPage.totalCount} stories in the selected view.`)}
         />
         <NewsFeed
+          account={user.id}
           initialFeed={activeFeed}
           initialPage={feedPage}
           initialPeriod={activePeriod}

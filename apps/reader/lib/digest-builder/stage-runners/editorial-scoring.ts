@@ -2,6 +2,8 @@ import "server-only";
 
 import type { Database, Json } from "../../database.types";
 import { getDigestSettingsForRun, type ReaderDigestSettings } from "../../digest-settings";
+import {affairsBonus} from "../../public-affairs";
+import {wideDayTargets,normalizedStory} from "../day-policy";
 import { readerFeedForCategory, type ReaderFeedId } from "../../feed-categories";
 import { keywordHitCount, matchingKeywords, textMatchesAnyKeyword } from "../../keyword-matching";
 import { feedbackScoreAdjustment, getFeedbackProfileForUser } from "../../reader-feedback";
@@ -486,15 +488,36 @@ export function eligibilityReasonsForStory(input: {
 
 export const runEditorialScoringStage: StageRunner = async ({ digestRunId }) => {
   const supabase = createSupabaseAdminClient();
-  const [settings, snapshots] = await Promise.all([
+  const [configured, snapshots] = await Promise.all([
     getDigestSettingsForRun(digestRunId),
     loadRunSnapshots(digestRunId),
   ]);
+  const wide = process.env.DIGEST_WIDE_DAY === "true";
+  const settings = wide
+    ? { ...configured, publishTopN: 30, feedTargets: wideDayTargets(configured.feedTargets) }
+    : configured;
   const [{ data: run, error: runError }, articles] = await Promise.all([
-    supabase.from("digest_runs").select("started_by_user_id").eq("id", digestRunId).maybeSingle(),
+    supabase.from("digest_runs").select("started_by_user_id,report_date").eq("id", digestRunId).maybeSingle(),
     loadSnapshotArticles(snapshots),
   ]);
   if (runError) throw runError;
+  const previous = new Map<string, { text: string; sources: string[] }>();
+  if (run) {
+    const { data, error } = await supabase.rpc("today_headings", {
+      p_date: run.report_date,
+      p_until: new Date().toISOString(),
+    });
+    if (error) throw error;
+    for (const row of (data as import("../../today-model").Publication[]).sort((a, b) =>
+      a.published_at.localeCompare(b.published_at),
+    )) {
+      if (row.report_date === run.report_date)
+        previous.set(row.story_cluster_id, {
+          text: normalizedStory(row.title, row.summary, settings.summaryMaxChars),
+          sources: row.sources,
+        });
+    }
+  }
   const feedbackProfile = settings.personalizationEnabled
     ? await getFeedbackProfileForUser(run?.started_by_user_id || null, {
         includeImplicit: settings.implicitPersonalizationEnabled,
@@ -522,7 +545,25 @@ export const runEditorialScoringStage: StageRunner = async ({ digestRunId }) => 
   }
   const scored = snapshots
     .map((rawSnapshot) => {
-      const prepared = snapshotWithReadableVariant(rawSnapshot, articles);
+      const raw = jsonRecord(rawSnapshot.metadata);
+      const ids = jsonStringArray(rawSnapshot.metadata, "articleIds");
+      const paid = new Set(ids.filter((id) => articles.get(id)?.content_mode_reason === "access_wall_detected"));
+      const openIds = ids.filter((id) => !paid.has(id));
+      const available = paid.size
+        ? {
+            ...rawSnapshot,
+            metadata: {
+              ...raw,
+              articleIds: openIds,
+              sourceVariants: Array.isArray(raw.sourceVariants)
+                ? raw.sourceVariants.filter((v) => !paid.has(jsonString(v, "articleId")))
+                : [],
+            },
+            duplicate_count: Math.max(1, Math.min(openIds.length, rawSnapshot.duplicate_count)),
+          }
+        : rawSnapshot;
+      const prepared = snapshotWithReadableVariant(available, articles);
+      const accessBlocked = paid.size > 0 && !prepared.hasReadableVariant;
       const snapshot = prepared.snapshot;
       const scores = scoreSnapshot(snapshot, settings);
       const title = jsonString(snapshot.metadata, "title");
@@ -530,24 +571,27 @@ export const runEditorialScoringStage: StageRunner = async ({ digestRunId }) => 
       const category = jsonString(snapshot.metadata, "category");
       const publishedAt = jsonString(snapshot.metadata, "publishedAt");
       const source = jsonString(snapshot.metadata, "source");
+      const sourceVariants=jsonRecord(snapshot.metadata).sourceVariants;
+      const canonical=Array.isArray(sourceVariants)?sourceVariants.find(v=>jsonString(v,"url")===jsonString(snapshot.metadata,"canonicalUrl")):null;
       const normalizedSource = source.trim().toLowerCase();
       const feed = readerFeedForCategory(category);
       const text = `${title} ${summary} ${category}`;
       const isMajorSecurity = feed === "security" ? securityStoryIsMajor(snapshot, text) : false;
       const isDeveloperSecurity = feed === "security" ? securityStoryIsDeveloperRelevant(text) : false;
       const geopoliticsIsRelevant =
-        feed === "geopolitics" ? geopoliticsStoryAffectsBusinessSecurityChipsEnergy(text) : false;
+        feed === "geopolitics" && (affairsBonus(text)>0 || geopoliticsStoryAffectsBusinessSecurityChipsEnergy(text));
       const excludedKeywordPenalty = textIncludesAny(text, settings.excludedKeywords) ? 80 : 0;
       const feedbackAdjustment = feedbackProfile
         ? feedbackScoreAdjustment(feedbackProfile, {
             category,
             source,
+            readerSourceId:canonical?jsonString(canonical,"readerSourceId"):null,
             storyClusterId: snapshot.story_cluster_id,
             text,
           })
         : 0;
       const practicalBucket = classifyPracticalBucket(text);
-      const feedAdjustment = feedScoreAdjustment(feed, {
+      const feedAdjustment = affairsBonus(text)+feedScoreAdjustment(feed, {
         geopoliticsIsRelevant,
         isDeveloperSecurity,
         isMajorSecurity,
@@ -573,7 +617,12 @@ export const runEditorialScoringStage: StageRunner = async ({ digestRunId }) => 
         }
       }
 
+      const prior=previous.get(snapshot.story_cluster_id);
+      const variants=jsonRecord(snapshot.metadata).sourceVariants;
+      const same=prior?.text===normalizedStory(title,summary,settings.summaryMaxChars);
+      const confirmation=same && Array.isArray(variants) && variants.some(v=>!prior?.sources.includes(jsonString(v,"readerSourceId")||jsonString(v,"name")));
       return {
+        repeat:same&&!confirmation,confirmation,accessBlocked,
         changedFields: Array.from(new Set(changedFields)),
         contentModes: prepared.contentModes,
         dedupeProfile,
@@ -608,13 +657,17 @@ export const runEditorialScoringStage: StageRunner = async ({ digestRunId }) => 
         isMajorSecurity: item.isMajorSecurity,
         minimumImportanceScore: settings.minimumImportanceScore,
         minimumSourceCount: settings.minimumSourceCount,
-        noveltyScore: item.scores.noveltyScore,
+        noveltyScore: item.confirmation ? 7 : item.scores.noveltyScore,
         readableOnly: settings.readableOnly,
         requireMajorSecurity: settings.requireMajorSecurity,
       }),
     ]),
   );
-  const fallbackCandidateId = findInterestFallbackCandidateId(
+  for(const item of scored){
+    if(item.accessBlocked) eligibilityReasonsBySnapshotId.get(item.snapshot.id)?.push("access_wall");
+    if(item.repeat) eligibilityReasonsBySnapshotId.get(item.snapshot.id)?.push("already_published");
+  }
+  const fallbackCandidateId = wide ? null : findInterestFallbackCandidateId(
     scored
       .filter((item) => settings.feedTargets[item.feed] > 0)
       .map((item) => ({
@@ -646,15 +699,15 @@ export const runEditorialScoringStage: StageRunner = async ({ digestRunId }) => 
     selectionReasonsBySnapshotId.set(snapshotId, reasons);
   }
 
-  function selectItem(item: (typeof scored)[number]) {
+  function selectItem(item: (typeof scored)[number],spill=false) {
     if (selectedIds.has(item.snapshot.id)) {
       return;
     }
-    if (selectedIds.size >= settings.publishTopN) {
+    if (!item.confirmation && selectedIds.size >= settings.publishTopN) {
       addSelectionReason(item.snapshot.id, "capacity");
       return;
     }
-    if (selectedCounts[item.feed] >= settings.feedTargets[item.feed]) {
+    if ((!spill || settings.feedTargets[item.feed]===0) && selectedCounts[item.feed] >= settings.feedTargets[item.feed]) {
       addSelectionReason(item.snapshot.id, "category_limit");
       return;
     }
@@ -691,7 +744,17 @@ export const runEditorialScoringStage: StageRunner = async ({ digestRunId }) => 
   }
 
   for (const item of candidates) {
-    selectItem(item);
+    if (!item.confirmation) selectItem(item);
+  }
+  if(wide)for(const item of candidates){
+    if(selectionReasonsBySnapshotId.get(item.snapshot.id)?.includes("category_limit") && settings.feedTargets[item.feed]>0){
+      selectionReasonsBySnapshotId.delete(item.snapshot.id);
+      selectItem(item,true);
+    }
+  }
+  // A new source extends a published card, after all slots have been offered to new stories.
+  for (const item of candidates) {
+    if (item.confirmation) selectItem(item, true);
   }
   if (fallbackCandidateId && selectedIds.has(fallbackCandidateId)) {
     addSelectionReason(fallbackCandidateId, "interest_fallback");
@@ -745,7 +808,9 @@ export const runEditorialScoringStage: StageRunner = async ({ digestRunId }) => 
     });
 
   const v2Selection = selectDigestRecommendations({
+    redistribute:wide,
     candidates: scored.map((item) => ({
+      confirmationOnly: item.confirmation,
       dedupeProfile: item.dedupeProfile,
       eligibilityReasons: eligibilityReasonsBySnapshotId.get(item.snapshot.id) || [],
       feed: item.feed,
@@ -865,19 +930,10 @@ export const runEditorialScoringStage: StageRunner = async ({ digestRunId }) => 
       selectedStoriesBySource.set(sourceKey, source);
     }
   }
-  await Promise.all(
-    [...selectedStoriesBySource.values()].map(async (source) => {
-      let update = supabase
-        .from("source_run_observations")
-        .update({ selected_story_count: source.storyIds.size })
-        .eq("digest_run_id", digestRunId);
-      update = source.readerSourceId
-        ? update.eq("reader_source_id", source.readerSourceId)
-        : update.eq("source_url", source.sourceUrl);
-      const { error } = await update;
-      if (error) throw error;
-    }),
-  );
+  const {error:countsError}=await supabase.rpc("update_source_counts",{
+    p_run:digestRunId,p_counts:[...selectedStoriesBySource.values()].map(s=>({readerSourceId:s.readerSourceId,sourceUrl:s.sourceUrl,selected:s.storyIds.size})),
+  });
+  if(countsError)throw countsError;
 
   const scoredSnapshots: StorySnapshotInsert[] = scored.map(
     ({
@@ -1036,6 +1092,9 @@ export const runEditorialScoringStage: StageRunner = async ({ digestRunId }) => 
 
   return {
     metrics: {
+      dayPolicy:wide?"day-wide-v1":"day-v1",
+      unchangedCount:scored.filter(s=>s.repeat).length,
+      confirmationCount:scored.filter(s=>s.confirmation).length,
       activeRecommendationPolicy: recommendationV2Active
         ? DIGEST_RECOMMENDATION_POLICY_VERSION
         : DIGEST_BASELINE_POLICY_VERSION,

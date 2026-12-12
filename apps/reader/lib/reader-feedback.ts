@@ -15,7 +15,6 @@ import {
 import {
   deletePreferenceSignals,
   getPreferenceSignalBasis,
-  setExplicitPreferenceSignal,
 } from "./preference-signals";
 
 export {
@@ -273,57 +272,12 @@ export async function setReaderItemFeedback(
   newsItemId: string,
   sentiment: FeedbackSentiment | null,
   reason: FeedbackReason = "topic",
+  sourceId: string | null = null,
+  version: string | null = null,
 ) {
-  const supabase = createSupabaseAdminClient();
-  const { data: newsItem, error: newsItemError } = await supabase
-    .from("news_items")
-    .select("story_cluster_id")
-    .eq("id", newsItemId)
-    .maybeSingle();
-
-  if (newsItemError) throw newsItemError;
-  await setExplicitPreferenceSignal(userId, newsItemId, sentiment, reason);
-
-  if (!sentiment) {
-    const legacyDelete = supabase.from("reader_item_feedback").delete().eq("user_id", userId).eq("news_item_id", newsItemId);
-    const storyDelete = newsItem?.story_cluster_id
-      ? supabase
-          .from("reader_story_feedback")
-          .delete()
-          .eq("user_id", userId)
-          .eq("story_cluster_id", newsItem.story_cluster_id)
-      : Promise.resolve({ error: null });
-    const [{ error: legacyError }, { error: storyError }] = await Promise.all([legacyDelete, storyDelete]);
-
-    if (legacyError && !isReaderFeedbackSchemaError(legacyError)) throw legacyError;
-    if (storyError && !isReaderFeedbackSchemaError(storyError)) throw storyError;
-    return;
-  }
-
-  if (newsItem?.story_cluster_id) {
-    const { error: storyError } = await supabase.from("reader_story_feedback").upsert(
-      {
-        reason: reason === "entity" ? "topic" : reason,
-        sentiment,
-        story_cluster_id: newsItem.story_cluster_id,
-        user_id: userId,
-      },
-      { onConflict: "story_cluster_id,user_id" },
-    );
-
-    if (storyError && !isReaderFeedbackSchemaError(storyError)) {
-      throw storyError;
-    }
-  }
-
-  const { error: legacyError } = await supabase.from("reader_item_feedback").upsert(
-    {
-      news_item_id: newsItemId,
-      sentiment,
-      user_id: userId,
-    },
-    { onConflict: "news_item_id,user_id" },
-  );
-
-  if (legacyError && !isReaderFeedbackSchemaError(legacyError)) throw legacyError;
+  const {data,error}=await createSupabaseAdminClient().rpc("vote_on_story",{
+    p_user:userId,p_item:newsItemId,p_reason:reason,p_sentiment:sentiment,p_source:sourceId,p_version:version,
+  });
+  if(error) throw error;
+  return data;
 }

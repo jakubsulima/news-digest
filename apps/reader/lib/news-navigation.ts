@@ -33,6 +33,8 @@ export function normalizeNewsListHref(value: string | null | undefined) {
 
   try {
     const url = new URL(value, "https://reader.local");
+    if(url.origin==="https://reader.local" && url.pathname==="/notebook")return "/notebook"+url.search;
+    if(value==="/")return "/";
     if (url.origin !== "https://reader.local" || url.pathname !== "/news") return "/news";
 
     return newsListHref({

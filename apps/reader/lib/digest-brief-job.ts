@@ -1,3 +1,4 @@
+import { readerFeedForCategory } from "./feed-categories";
 import { createHash } from "node:crypto";
 
 import type { Json } from "./database.types";
@@ -25,6 +26,7 @@ export type FrozenBriefArticle = DigestBriefArticle & {
   evidence: Json;
   index: number;
   newsItemId: string;
+  sourceUrl?:string;
   storyClusterId: string;
 };
 
@@ -89,7 +91,7 @@ function selectBriefArticles(input: Omit<BriefInputV1, "promptVersion" | "versio
   const newest = Math.max(0, ...eligible.map(a => Date.parse(a.publishedAt || "") || 0));
   const score = (a: FrozenBriefArticle) => a.importanceScore
     + Math.max(0, 5 - (newest - (Date.parse(a.publishedAt || "") || 0)) / 86_400_000)
-    + Math.min(3, input.interestProfile.feedTargets[a.category] || 0)
+    + Math.min(3, input.interestProfile.feedTargets[readerFeedForCategory(a.category)] ?? input.interestProfile.feedTargets[a.category] ?? 0)
     + Math.min(4, input.interestProfile.preferredKeywords.filter(k => `${a.title} ${a.summary}`.toLowerCase().includes(k.toLowerCase())).length)
     + (evidenceStatus(a.evidence) === "full_text" ? 2 : 1);
   const remaining = [...eligible].sort((a,b) => b.importanceScore - a.importanceScore || score(b)-score(a) || a.storyClusterId.localeCompare(b.storyClusterId) || a.newsItemId.localeCompare(b.newsItemId));
@@ -131,7 +133,14 @@ export function buildBriefInput(input: Omit<BriefInputV1, "promptVersion" | "ver
     promptVersion: DIGEST_BRIEF_PROMPT_VERSION,
     version: 1,
   };
-  const serialized = canonical(payload);
+  let serialized = canonical(payload);
+  while(serialized.length>MAX_INPUT_CHARS && payload.articles.length>1){
+    const removed=payload.articles.pop()!;
+    const decision=payload.selectionDecisions?.find(s=>s.storyClusterId===removed.storyClusterId);
+    if(decision) decision.reason="over_limit";
+    payload.omitted.overLimit++;
+    serialized=canonical(payload);
+  }
   if (serialized.length > MAX_INPUT_CHARS) throw new Error("Frozen briefing input exceeds its size limit.");
   return { hash: createHash("sha256").update(serialized).digest("hex"), payload };
 }
@@ -149,7 +158,14 @@ export function buildBriefInputV2(input: Omit<BriefInputV2, "promptVersion" | "v
     provider: "openai",
     version: 2,
   };
-  const serialized = canonical(payload);
+  let serialized = canonical(payload);
+  while(serialized.length>MAX_LUNA_INPUT_CHARS && payload.articles.length>1){
+    const removed=payload.articles.pop()!;
+    const decision=payload.selectionDecisions?.find(s=>s.storyClusterId===removed.storyClusterId);
+    if(decision) decision.reason="over_limit";
+    payload.omitted.overLimit++;
+    serialized=canonical(payload);
+  }
   if (serialized.length > MAX_LUNA_INPUT_CHARS) throw new Error("Frozen Luna briefing input exceeds its size limit.");
   return { hash: createHash("sha256").update(serialized).digest("hex"), payload };
 }
@@ -157,7 +173,7 @@ export function buildBriefInputV2(input: Omit<BriefInputV2, "promptVersion" | "v
 export function materializeBrief(brief: NvidiaDigestBrief, input: BriefInput) {
   const reference = (index: number) => {
     const article = input.articles[index];
-    return article ? { newsItemId: article.newsItemId, source: article.source, title: article.title } : null;
+    return article ? { ...(article.sourceUrl?{sourceUrl:article.sourceUrl}:{}), newsItemId: article.newsItemId, source: article.source, title: article.title } : null;
   };
   const highlights = brief.highlights.flatMap((item) => {
     const linked = reference(item.articleIndex);

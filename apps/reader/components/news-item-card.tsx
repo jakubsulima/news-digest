@@ -161,7 +161,7 @@ export function NewsItemCard({
             {rankedItem?.isUpdated ? <Badge variant="secondary">{l("Aktualizacja", "Updated")}</Badge> : null}
             <span className="min-w-0 max-w-full truncate">{item.source}</span>
             <span aria-hidden="true">·</span>
-            <span>{formatDate(item.publishedAt, locale)}</span>
+            <span>{(item.publishedAt?"":l("Dodano ","Added "))+formatDate(item.publishedAt||item.firstSelectedAt, locale)}</span>
             {item.sourceCount > 1 ? (
               <>
                 <span aria-hidden="true">·</span>
@@ -260,6 +260,7 @@ export function NewsItemCard({
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t pt-2.5">
+          <NewsItemActions className="md:hidden [&>button:first-child]:hidden" itemId={item.id} isRead={isRead} isSaved={isSaved} onStateChange={handleItemStateChange}/>
           <div className="hidden md:block">
             <NewsItemFeedbackActions
               buttonSize="sm"

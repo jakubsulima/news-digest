@@ -60,14 +60,17 @@ export function selectDigestRecommendations(input: DigestRecommendationInput) {
     selectionReasons.set(id, reasons);
   };
 
-  const select = (item: (typeof ranked)[number]) => {
+  const select = (item: (typeof ranked)[number], spill = false) => {
     const candidate = item.candidate;
     if (selectedIds.has(candidate.id)) return;
-    if (selectedIds.size >= input.publishTopN) {
+    if (!candidate.confirmationOnly && selectedIds.size >= input.publishTopN) {
       addReason(candidate.id, "capacity");
       return;
     }
-    if (selectedFeedCounts[candidate.feed] >= input.feedTargets[candidate.feed]) {
+    if (
+      (!spill || input.feedTargets[candidate.feed] === 0) &&
+      selectedFeedCounts[candidate.feed] >= input.feedTargets[candidate.feed]
+    ) {
       addReason(candidate.id, "category_limit");
       return;
     }
@@ -103,9 +106,23 @@ export function selectDigestRecommendations(input: DigestRecommendationInput) {
 
   const eligible = ranked.filter((item) => item.candidate.eligibilityReasons.length === 0);
   for (const item of eligible) {
-    select(item);
+    if (!item.candidate.confirmationOnly) select(item);
   }
 
+  if (input.redistribute)
+    for (const item of eligible) {
+      if (
+        selectionReasons.get(item.candidate.id)?.includes("category_limit") &&
+        input.feedTargets[item.candidate.feed] > 0
+      ) {
+        selectionReasons.delete(item.candidate.id);
+        select(item, true);
+      }
+    }
+
+  for (const item of eligible) {
+    if (item.candidate.confirmationOnly) select(item, true);
+  }
   const selectionRank = new Map(selected.map((item, index) => [item.candidate.id, index]));
   const decisions: DigestRecommendationDecision[] = ranked.map((item, candidateRank) => {
     const duplicate = duplicateEvidence.get(item.candidate.id);

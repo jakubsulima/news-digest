@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { readerFeedForCategory } from "../feed-categories";
-import { duplicateDecision, duplicateDecisionV3 } from "./dedupe-comparison";
+import { duplicateDecision, duplicateDecisionV3, legislativeVote } from "./dedupe-comparison";
 import type { DedupeProfile } from "./dedupe-comparison";
 
 export { duplicateDecision, duplicateDecisionV3, hammingDistance, tokenJaccard } from "./dedupe-comparison";
@@ -161,6 +161,7 @@ export function buildDedupeProfile(input: DedupeInput): DedupeProfile {
   const fullText = `${input.title} ${input.summary || ""}`;
 
   return {
+    vote:legislativeVote(input.title),
     broadFeed: readerFeedForCategory(input.category || "general"),
     canonicalUrl,
     actionTokens: actionTokens(fullText),

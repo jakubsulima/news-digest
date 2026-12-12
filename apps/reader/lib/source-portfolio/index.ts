@@ -127,13 +127,14 @@ export async function getSourcePortfolioSuggestions() {
   return (rows || []).flatMap((row) => {
     if (row.digest_run_id !== latestRunId || row.proposed_selected === row.legacy_enabled) return [];
     const source = sourceById.get(row.reader_source_id);
-    if (!source) return [];
+    if (!source || source.selectionMode!=="auto" || source.enabled!==row.legacy_enabled) return [];
     const components = row.score_components && typeof row.score_components === "object" && !Array.isArray(row.score_components)
       ? row.score_components
       : {};
     return [{
       action: row.proposed_selected ? "add" as const : "remove" as const,
       confidence: row.confidence,
+      sourceId: source.id,
       decisionId: row.id,
       feed: source.category,
       reasons: Array.isArray(row.reasons) ? row.reasons.filter((reason): reason is string => typeof reason === "string") : [],
@@ -198,7 +199,7 @@ export async function applySourcePortfolioSuggestion(decisionId: string) {
   const supabase = createSupabaseAdminClient();
   const { data: decision, error } = await supabase
     .from("digest_run_source_decisions")
-    .select("reader_source_id, proposed_selected")
+    .select("reader_source_id, proposed_selected, legacy_enabled").is("dismissed_at",null)
     .eq("id", decisionId)
     .maybeSingle();
   if (error) throw error;
@@ -206,7 +207,7 @@ export async function applySourcePortfolioSuggestion(decisionId: string) {
   const { error: updateError } = await supabase
     .from("reader_sources")
     .update({ enabled: decision.proposed_selected })
-    .eq("id", decision.reader_source_id);
+    .eq("id", decision.reader_source_id).eq("selection_mode","auto").eq("enabled",decision.legacy_enabled).select("id").single();
   if (updateError) throw updateError;
 }
 
@@ -229,7 +230,8 @@ export async function getOrCreateSourcePortfolio(digestRunId: string) {
   if (existingResult.error) throw existingResult.error;
   if (existingResult.data?.length) {
     const decisions = existingResult.data.map(decisionFromRow);
-    return { decisions, mode: settings.sourcePortfolioMode, sources: sourcesForFrozenDecisions(sources, decisions) };
+    const frozen=existingResult.data.map(r=>r.frozen_source).filter(Boolean);
+    return { decisions, mode: existingResult.data[0].portfolio_mode, sources: sourcesForFrozenDecisions(frozen.length ? frozen as ReaderSource[] : sources, decisions) };
   }
 
   const { data: digestRun, error: digestRunError } = await supabase
@@ -298,6 +300,7 @@ export async function getOrCreateSourcePortfolio(digestRunId: string) {
     })),
   });
   const rows: Database["public"]["Tables"]["digest_run_source_decisions"]["Insert"][] = decisions.map((decision) => ({
+    frozen_source: sources.find(s=>s.id===decision.sourceId),
     actual_selected: decision.actualSelected,
     confidence: decision.confidence,
     digest_run_id: digestRunId,

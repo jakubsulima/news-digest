@@ -76,7 +76,7 @@ export function readerValueBySourceIdentity(events: SourceValueEvent[], storySou
 
     if (event.event_type === "feedback" && metadata.reason === "source") {
       const sourceId = targetSourceId || (event.story_cluster_id ? canonicalSourceIdByStory.get(event.story_cluster_id) : null);
-      if (sourceId) addValue(sourceId, metadata.feedback === "less" ? -2 : 2);
+      if (sourceId && (metadata.feedback === "more" || metadata.feedback === "less")) addValue(sourceId, metadata.feedback === "less" ? -2 : 2);
       continue;
     }
 
@@ -128,16 +128,18 @@ export function sourceQualityFromObservations(observations: Observation[], reade
 export async function getSourceQualityInsights(userId: string) {
   const supabase = createSupabaseAdminClient();
   const cutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
-  const [{ data: observations, error: observationError }, { data: events, error: eventError }] = await Promise.all([
+  const [{ data: observations, error: observationError }, { data: events, error: eventError },votes] = await Promise.all([
     supabase.from("source_run_observations").select("*").gte("created_at", cutoff).order("created_at", { ascending: false }).limit(5_000),
     supabase
       .from("reader_feed_events")
       .select("story_cluster_id, event_type, interaction_origin, metadata")
       .eq("user_id", userId)
-      .in("event_type", ["source_open", "read", "save", "feedback"])
+      .in("event_type", ["source_open", "read", "save"])
       .not("story_cluster_id", "is", null)
       .gte("created_at", cutoff)
       .limit(2_000),
+    supabase.from("reader_preference_signals").select("reader_source_id,sentiment").eq("user_id",userId)
+      .eq("dimension","source").eq("origin","explicit").gte("updated_at",cutoff),
   ]);
   if (observationError) throw observationError;
   if (eventError) throw eventError;
@@ -154,6 +156,11 @@ export async function getSourceQualityInsights(userId: string) {
   }
   const readerValueBySource = readerValueBySourceIdentity(events || [], storySources);
 
+  if(votes.error)throw votes.error;
+  for(const vote of votes.data){
+    const id=vote.reader_source_id;
+    if(id)readerValueBySource.set(id,(readerValueBySource.get(id)??0)+(vote.sentiment==="more"?2:-2));
+  }
   const bySource = new Map<string, Observation[]>();
   for (const observation of observations || []) {
     const key = observation.reader_source_id ? `id:${observation.reader_source_id}` : `url:${observation.source_url}`;

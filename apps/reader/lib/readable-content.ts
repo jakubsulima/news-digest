@@ -89,7 +89,8 @@ export function analyzeReadableContent(html: string): ReadableContentAnalysis {
   const paragraphCount = meaningfulParagraphCount(selectedHtml);
   const hasAudio = containsAudioSignal(html);
   const hasVideo = containsVideoSignal(html);
-  const hasAccessWall = containsAccessWallSignal(selectedHtml);
+  const hasAccessWall = containsAccessWallSignal(selectedHtml) ||
+    /"isAccessibleForFree"\s*:\s*"?false\b/i.test(html);
   const hasFullWrittenContent =
     wordCount >= 170 ||
     (wordCount >= 120 && paragraphCount >= 2) ||

@@ -100,6 +100,7 @@ function proposalFromFeed(
     feedType: type,
     feedUrl: normalizedFeedUrl,
     language: detectLanguage(body),
+    headlines: items.slice(0,3).map(item=>String((item.raw_payload as {title:string}).title)),
     name: name.slice(0, 200),
     sampleItemCount: items.length,
   };
@@ -118,7 +119,7 @@ export async function discoverSource(
   const origin = new URL(input.finalUrl).origin;
   const alternates = alternateFeedUrls(input.body, input.finalUrl);
   const candidates = [...new Set([
-    ...alternates,
+    ...alternates.sort((a,b)=>Number(b.startsWith(input.finalUrl))-Number(a.startsWith(input.finalUrl))),
     ...COMMON_FEED_PATHS.map((path) => new URL(path, origin).toString()),
   ])].slice(0, 10);
   const failures: string[] = [];

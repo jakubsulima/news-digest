@@ -9,6 +9,7 @@ export type FeedbackBasis = {
   reason?: FeedbackReason;
   sentiment: FeedbackSentiment;
   source: string;
+  readerSourceId?:string|null;
   storyClusterId?: string;
   summary: string;
   title: string;
@@ -133,14 +134,14 @@ export function buildFeedbackProfile(items: FeedbackBasis[]): FeedbackProfile {
     const ageDays = item.updatedAt ? Math.max(0, (Date.now() - Date.parse(item.updatedAt)) / 86_400_000) : 0;
     const recencyWeight = Number.isFinite(ageDays) ? 0.5 ** (ageDays / FEEDBACK_HALF_LIFE_DAYS) : 1;
     const weight = recencyWeight * Math.max(0, item.weight ?? 1);
-    const appliesToSource = !item.reason || item.reason === "source" || item.reason === "quality";
+    const appliesToSource = !item.reason || item.reason === "source";
     const appliesToTopic = !item.reason || item.reason === "topic";
     const appliesToKeywords = appliesToTopic || item.reason === "entity";
 
-    if (item.reason === "repetitive" && item.sentiment === "less" && item.storyClusterId) {
+    if ((item.reason === "repetitive" || item.reason === "quality") && item.sentiment === "less" && item.storyClusterId) {
       profile.repetitiveStoryIds.add(item.storyClusterId);
     }
-    if (appliesToSource) addCount(profile.sources, item.source.toLowerCase(), item.sentiment, weight);
+    if (appliesToSource) addCount(profile.sources, item.readerSourceId || item.source.toLowerCase(), item.sentiment, weight);
     if (appliesToTopic) addCount(profile.feeds, readerFeedForCategory(item.category), item.sentiment, weight);
 
     if (appliesToKeywords) {
@@ -154,9 +155,9 @@ export function buildFeedbackProfile(items: FeedbackBasis[]): FeedbackProfile {
 
 export function feedbackScoreAdjustment(
   profile: FeedbackProfile,
-  item: { category: string; source: string; storyClusterId?: string | null; text: string },
+  item: { category: string; source: string; readerSourceId?: string|null; storyClusterId?: string | null; text: string },
 ) {
-  const sourceCounts = profile.sources.get(item.source.toLowerCase());
+  const sourceCounts = profile.sources.get(item.readerSourceId??"") ?? profile.sources.get(item.source.toLowerCase());
   const feedCounts = profile.feeds.get(readerFeedForCategory(item.category));
   let adjustment = item.storyClusterId && profile.repetitiveStoryIds.has(item.storyClusterId) ? -20 : 0;
 

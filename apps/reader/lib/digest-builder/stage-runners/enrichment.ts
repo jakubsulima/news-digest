@@ -4,6 +4,8 @@ import type { Database } from "../../database.types";
 import { createSupabaseAdminClient } from "../../supabase";
 import { fetchBoundedText } from "../../source-discovery/bounded-fetch";
 import type { SourceDiscoveryDependencies } from "../../source-discovery/types";
+import {affairsBonus} from "../../public-affairs";
+import {diverseCandidates,fetchByHost} from "../day-policy";
 import { plainTextFromHtml } from "../../text";
 import { keywordHitCount } from "../../keyword-matching";
 import { analyzeReadableContent } from "../../readable-content";
@@ -34,7 +36,7 @@ function articleImportanceScore(article: ArticleRow) {
   const keywordHits = keywordHitCount(text, IMPORTANT_KEYWORDS);
   const enrichedBonus = article.enriched_text && article.enriched_text.length > 900 ? 2 : 0;
 
-  return Math.max(1, Math.min(10, 2 + keywordHits + enrichedBonus));
+  return Math.max(1, Math.min(10, 2 + keywordHits + enrichedBonus + affairsBonus(text)));
 }
 
 function articleTimestamp(article: ArticleRow) {
@@ -43,8 +45,8 @@ function articleTimestamp(article: ArticleRow) {
   return Number.isNaN(timestamp) ? 0 : timestamp;
 }
 
-function chooseEnrichmentCandidates(articles: ArticleRow[]) {
-  return [...articles]
+function chooseEnrichmentCandidates(articles: ArticleRow[], groups: Map<string, string>) {
+  const ranked = [...articles]
     .filter(
       (article) =>
         article.enrichment_status !== "enriched" ||
@@ -55,8 +57,8 @@ function chooseEnrichmentCandidates(articles: ArticleRow[]) {
       const scoreDiff = articleImportanceScore(right) - articleImportanceScore(left);
 
       return scoreDiff || articleTimestamp(right) - articleTimestamp(left);
-    })
-    .slice(0, ENRICH_TOP_N);
+    });
+  return diverseCandidates(ranked, groups, process.env.DIGEST_ENRICH_LIMIT === "60" ? 60 : ENRICH_TOP_N);
 }
 
 function extractHtmlDescription(html: string) {
@@ -86,6 +88,9 @@ export async function fetchArticleEnrichment(
     });
     const description = extractHtmlDescription(html);
     const pageAnalysis = analyzeReadableContent(html);
+    if (pageAnalysis.reason === "access_wall_detected") {
+      return {analysis:{...pageAnalysis,text:""},description:"",status:"empty",text:""};
+    }
     const feedAnalysis = analyzeReadableContent(article.raw_summary);
     const analysis =
       pageAnalysis.mode === "readable" || feedAnalysis.mode !== "readable"
@@ -112,9 +117,15 @@ export const runEnrichmentStage: StageRunner = async ({ digestRunId, stage }) =>
   const articles = existingCandidateIds.length
     ? await loadRunArticlesByIds(existingCandidateIds.filter((id) => !jsonStringArray(stage.metrics, "processedArticleIds").includes(id)).slice(0, ENRICHMENT_BATCH_SIZE))
     : await loadRunArticles(digestRunId);
+  const groups=new Map<string,string>();
+  if(!existingCandidateIds.length){
+    const {data,error}=await createSupabaseAdminClient().from("story_snapshots").select("story_cluster_id,ids:metadata->articleIds").eq("digest_run_id",digestRunId);
+    if(error)throw error;
+    for(const row of data)if(Array.isArray(row.ids))for(const id of row.ids)if(typeof id==="string")groups.set(id,row.story_cluster_id);
+  }
   const candidateArticleIds = existingCandidateIds.length
     ? existingCandidateIds
-    : chooseEnrichmentCandidates(articles).map((article) => article.id);
+    : chooseEnrichmentCandidates(articles,groups).map((article) => article.id);
   const articlesById = new Map(articles.map((article) => [article.id, article]));
   const processedArticleIds = new Set(jsonStringArray(stage.metrics, "processedArticleIds"));
   const pendingArticleIds = candidateArticleIds.filter((articleId) => !processedArticleIds.has(articleId));
@@ -123,12 +134,12 @@ export const runEnrichmentStage: StageRunner = async ({ digestRunId, stage }) =>
   let enrichedCount = jsonNumber(stage.metrics, "enrichedCount");
   let errorCount = jsonNumber(stage.metrics, "errorCount");
   const records: EnrichmentRecordInsert[] = [];
-  const fetchedBatch = await Promise.all(
-    batchArticleIds.map(async (articleId) => {
+  const fetchedBatch = await fetchByHost(batchArticleIds,id=>{
+    try{return new URL(articlesById.get(id)!.canonical_url).hostname}catch{return id}
+  },async (articleId) => {
       const article = articlesById.get(articleId);
       return article ? { article, articleId, result: await fetchArticleEnrichment(article) } : { article: null, articleId, result: null };
-    }),
-  );
+    });
 
   for (const { article, articleId, result } of fetchedBatch) {
 

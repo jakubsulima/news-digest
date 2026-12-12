@@ -25,6 +25,7 @@ type DigestRun = {
   report_date: string;
   status: RunStatus;
   stages: DigestStage[];
+  pipelineVersion?: number;
   briefJob?: { status: string; reason: string | null; completed_at: string | null } | null;
 };
 
@@ -106,6 +107,9 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount }: DigestRunP
   const [isResetting, setIsResetting] = useState(false);
   const [clientError, setClientError] = useState<string | null>(null);
   const isAdvancingRef = useRef(false);
+  const polling = useRef(false);
+  const lastProgress = useRef({key:"",at:Date.now()});
+  const published = useRef(initialRun?.stages.find(s=>s.stage_name==="reader_publication")?.status==="succeeded" ? initialRun.id : null);
   const refreshedTerminalRunRef = useRef<string | null>(null);
 
   const sortedStages = useMemo(() => run?.stages ?? [], [run]);
@@ -143,13 +147,20 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount }: DigestRunP
 
     setRun(nextRun);
 
+    const ready=nextRun?.stages.some(s=>s.stage_name==="reader_publication" && s.status==="succeeded");
+    if (ready && nextRun && published.current!==nextRun.id) {
+      published.current=nextRun.id;
+      if (!terminalRefreshKey) router.refresh();
+    }
     if (terminalRefreshKey && refreshedTerminalRunRef.current !== terminalRefreshKey) {
       refreshedTerminalRunRef.current = terminalRefreshKey;
-      router.refresh();
+      if(nextRun?.briefJob?.status==="generated" && ready && initialRun?.id===nextRun.id && initialRun.stages.some(s=>s.stage_name==="reader_publication"&&s.status==="succeeded")){
+        window.dispatchEvent(new Event("reader-brief-ready"));
+      }else router.refresh();
     }
 
     return nextRun;
-  }, [l, router]);
+  }, [l, router,initialRun]);
 
   const advanceRun = useCallback(async () => {
     if (isAdvancingRef.current) {
@@ -224,25 +235,22 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount }: DigestRunP
 
     const tabIsVisible = () => document.visibilityState === "visible";
 
-    const refreshIfVisible = () => {
-      if (!tabIsVisible()) {
-        return;
-      }
-
-      void refreshRun().catch((error) => {
-        setClientError(error instanceof Error ? error.message : l("Nie udało się odczytać stanu digestu.", "Could not read the digest status."));
-      });
-    };
-
-    const resumeIfVisible = () => {
-      if (!tabIsVisible()) {
-        return;
-      }
-
-      refreshIfVisible();
-      void advanceRun().catch((error) => {
-        setClientError(error instanceof Error ? error.message : l("Nie udało się kontynuować pobierania.", "Could not continue downloading."));
-      });
+    const resumeIfVisible = async () => {
+      if (!tabIsVisible() || polling.current) return;
+      polling.current=true;
+      try {
+        const next=await refreshRun();
+        if (next && isActiveRun(next) && tabIsVisible()) {
+          const key=next.id+JSON.stringify(next.stages);
+          if(lastProgress.current.key!==key) lastProgress.current={key,at:Date.now()};
+          if(next.pipelineVersion!==2 || Date.now()-lastProgress.current.at>150_000){
+            lastProgress.current.at=Date.now();
+            await advanceRun();
+          }
+        }
+      } catch {
+        setClientError(l("Nie udało się odczytać stanu.","Could not load status."));
+      } finally { polling.current=false; }
     };
 
     resumeIfVisible();
@@ -257,7 +265,9 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount }: DigestRunP
   }, [active, advanceRun, isResetting, isStarting, l, refreshRun]);
 
   if (!active && run?.status !== "failed") {
-    const digestReady = run?.status === "succeeded";
+    const copy=run?.status==="cancelled" ? l("Pobieranie przerwane","Interrupted")
+      : run?.briefJob?.status==="generated" ? l("Podsumowanie gotowe","Brief ready")
+      : run ? l("Bez AI","Without AI") : l("Gotowy","Ready");
 
     return (
       <section
@@ -265,11 +275,11 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount }: DigestRunP
         aria-label={l("Pobieranie digestu", "Digest download")}
       >
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="size-2.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-          <p className="min-w-0 truncate text-sm text-foreground sm:text-base">
+          <span className="size-2.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />
+          <p className="min-w-0 text-sm text-foreground sm:text-base">
             <span className="font-medium">{storyCount ?? 0} {l("newsów", "stories")}</span>
             <span className="mx-2 text-muted-foreground" aria-hidden="true">·</span>
-            <span className="text-muted-foreground">{digestReady ? l("aktualny", "up to date") : l("gotowy", "ready")}</span>
+            <span className="text-muted-foreground">{copy}</span>
           </p>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 [&_button]:h-10 [&_button]:px-3.5">
@@ -308,7 +318,7 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount }: DigestRunP
           <div className="mt-2 grid gap-2.5 md:mt-3 md:gap-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-sm font-medium">
-                {currentCopy ? currentCopy.verb : l("Gotowe na dziś", "Ready for today")}
+                {active && published.current===run?.id && run?.briefJob?.status!=="generated" ? l("Wiadomości gotowe, trwa podsumowanie","Stories ready, summarizing") : currentCopy ? currentCopy.verb : l("Gotowe na dziś", "Ready for today")}
               </p>
               <span className="text-xs font-medium tabular-nums text-muted-foreground">
                 {`${progress}% · ${completedStageCount}/${displayStages.length} ${l("etapów", "stages")}`}

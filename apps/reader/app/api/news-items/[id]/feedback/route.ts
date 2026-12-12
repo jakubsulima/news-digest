@@ -23,7 +23,7 @@ export async function PATCH(request: Request, { params }: RouteContext) {
 
   try {
     const { id } = await params;
-    const payload = (await request.json()) as { reason?: unknown; sentiment?: unknown };
+    const payload = (await request.json()) as { reason?: unknown; sentiment?: unknown; sourceId?: unknown; version?: unknown };
     const sentiment = parseFeedbackSentiment(payload.sentiment);
     const reason = payload.reason === undefined ? "topic" : parseFeedbackReason(payload.reason);
 
@@ -31,7 +31,9 @@ export async function PATCH(request: Request, { params }: RouteContext) {
       return NextResponse.json({ ok: false, error: "Invalid item feedback." }, { status: 400 });
     }
 
-    await setReaderItemFeedback(user.id, id, sentiment, reason);
+    const saved=await setReaderItemFeedback(user.id, id, sentiment, reason,
+      typeof payload.sourceId==="string"?payload.sourceId:null,typeof payload.version==="string"?payload.version:null);
+    if(!saved) return NextResponse.json({ok:false,error:"Invalid target."},{status:400});
     revalidatePath("/");
     revalidatePath(`/news/${id}`);
 

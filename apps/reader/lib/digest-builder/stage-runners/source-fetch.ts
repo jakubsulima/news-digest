@@ -1,39 +1,17 @@
 import "server-only";
 
-import { getReaderSourcesForRun } from "../../reader-sources";
-import {
-  getLastSuccessfulSourcePortfolio,
-  getOrCreateSourcePortfolio,
-  type PortfolioSource,
-} from "../../source-portfolio";
+import {getOrCreateSourcePortfolio} from "../../source-portfolio";
+import {getDigestSettingsForRun} from "../../digest-settings";
 import { createSupabaseAdminClient } from "../../supabase";
 import { fetchSourceItemsForRun } from "../source-item-intake";
 import type { StageRunner } from "../types";
 
 export const runSourceFetchStage: StageRunner = async ({ digestRunId }) => {
-  let sources: PortfolioSource[];
-  let portfolioFallback = false;
-  let portfolioMode: "manual" | "advisory" | "automatic" = "manual";
-  let proposedChangeCount = 0;
-
-  try {
-    const portfolio = await getOrCreateSourcePortfolio(digestRunId);
-    sources = portfolio.sources;
-    portfolioMode = portfolio.mode;
-    proposedChangeCount = portfolio.decisions.filter(
-      (decision) => decision.proposedSelected !== decision.legacyEnabled,
-    ).length;
-    if (!sources.length) throw new Error("Source Portfolio returned no fetchable sources.");
-  } catch (error) {
-    portfolioFallback = true;
-    const previous = await getLastSuccessfulSourcePortfolio().catch(() => null);
-    sources = previous?.sources || (await getReaderSourcesForRun()).map((source) => ({
-      ...source,
-      portfolioRole: "selected",
-    }));
-  }
-
-  const { metrics, sourceItems, sourceObservations } = await fetchSourceItemsForRun({ digestRunId, sources });
+  // Never reuse another run's portfolio after an error or an intentional empty selection.
+  const [portfolio,settings]=await Promise.all([getOrCreateSourcePortfolio(digestRunId), getDigestSettingsForRun(digestRunId)]);
+  const {sources,mode:portfolioMode}=portfolio;
+  const proposedChangeCount=portfolio.decisions.filter(d=>d.proposedSelected!==d.legacyEnabled).length;
+  const {metrics,sourceItems,sourceObservations}=await fetchSourceItemsForRun({digestRunId,sources,freshnessWindowHours:settings.freshnessWindowHours});
   const publishableSourceIds = new Set(
     sources.filter((source) => source.portfolioRole !== "probe").map((source) => source.id),
   );
@@ -72,7 +50,7 @@ export const runSourceFetchStage: StageRunner = async ({ digestRunId }) => {
   return {
     metrics: {
       ...metrics,
-      portfolioFallback,
+      portfolioFallback:false,
       portfolioMode,
       probeItemCount: sourceItems.length - publishableSourceItems.length,
       proposedChangeCount,

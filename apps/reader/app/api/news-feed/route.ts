@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const params = new URL(request.url).searchParams;
-  const parsedLimit = Number(params.get("limit"));
+  const parsedLimit = Number(params.get("limit") || NaN);
   const since = params.get("since");
   const previousVisitAt = since && !Number.isNaN(Date.parse(since)) ? new Date(since).toISOString() : undefined;
   const cursor = params.get("cursor");

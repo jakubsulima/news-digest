@@ -9,7 +9,7 @@ const item = {
   entity_tags: ["OpenAI", "Microsoft"],
   id: "news-1",
   source: "Example Source",
-  source_variants: [{ readerSourceId: "source-1" }],
+  source_variants: [{ readerSourceId: "other", name: "Other" }, { readerSourceId: "source-1", name: "Example Source" }],
   story_cluster_id: "story-1",
   topic_tags: ["agents", "developer tools"],
 };
@@ -27,8 +27,10 @@ describe("Preference Signals", () => {
     expect(explicitPreferenceSignalForItem(item, "source", "less")).toMatchObject({
       dimension: "source",
       reader_source_id: "source-1",
-      target: "Example Source",
+      target: "source-1",
     });
+    expect(explicitPreferenceSignalForItem(item, "source", "less", "other")?.target).toBe("other");
+    expect(explicitPreferenceSignalForItem(item, "source", "less", "unknown")).toBeNull();
   });
 
   it("keeps repetition and quality scoped to the durable story", () => {

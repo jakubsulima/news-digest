@@ -954,6 +954,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               </CardHeader>
               <CardContent className={SECTION_CONTENT_CLASS}>
                 <FeedTargetSliders feedTargets={settings.feedTargets} />
+                {Object.values(settings.feedTargets).reduce((a,b)=>a+b,0)<settings.publishTopN && <p className="text-sm">{localize(locale,"Suma limitów działów jest niższa od limitu wydania.","Section limits add up to less than the issue limit.")}</p>}
               </CardContent>
             </Card>
 

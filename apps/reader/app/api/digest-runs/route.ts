@@ -2,7 +2,7 @@ import { after, NextResponse } from "next/server";
 
 import { scheduleDigestRunContinuation } from "@/lib/digest-run-continuation";
 import { advanceDigestRunUntilIdle } from "@/lib/digest-stage-executor";
-import { getDigestRunStatus, startOrGetActiveDigestRun } from "@/lib/digest-runs";
+import { readerRunStatus, getDigestRunStatus, startOrGetActiveDigestRun } from "@/lib/digest-runs";
 import { getCurrentOperator } from "@/lib/operator";
 
 export const maxDuration = 120;
@@ -26,7 +26,7 @@ export async function GET() {
 
   const run = await getDigestRunStatus();
 
-  return NextResponse.json({ ok: true, run });
+  return NextResponse.json({ok:true,run});
 }
 
 export async function POST(request: Request) {
@@ -48,5 +48,5 @@ export async function POST(request: Request) {
     }
   });
 
-  return NextResponse.json({ ok: true, run });
+  return NextResponse.json({ok:true,run:readerRunStatus(run)});
 }

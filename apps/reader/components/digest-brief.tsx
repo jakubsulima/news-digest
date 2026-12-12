@@ -35,7 +35,7 @@ function SourceActions({ itemId }: { itemId: string }) {
         itemId={itemId}
         count={value.noteCount}
         onCreated={() => update(itemId, { noteCount: value.noteCount + 1 })}
-        buttonClassName="size-11 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+        buttonClassName="size-11"
       />
       <NewsItemFeedbackActions
         itemId={itemId}
@@ -44,7 +44,6 @@ function SourceActions({ itemId }: { itemId: string }) {
         busy={value.busy}
         onPendingChange={(busy) => update(itemId, { busy })}
         onFeedbackChange={(feedback, feedbackReason) => update(itemId, { feedback, feedbackReason })}
-        likeOnly
         buttonClassName="size-11 aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary"
       />
     </div>
@@ -83,7 +82,7 @@ function BriefHighlights({ highlights }: { highlights: DigestBrief["highlights"]
       {highlights.slice(0, 3).map((highlight) => (
         <li key={highlight.newsItemId}>
           <a
-            href={highlight.sourceUrl ?? `/news/${highlight.newsItemId}`}
+            href={highlight.sourceUrl ?? `/news/${highlight.newsItemId}?from=%2F`}
             target={highlight.sourceUrl ? "_blank" : undefined}
             rel={highlight.sourceUrl ? "noreferrer" : undefined}
             className="group grid grid-cols-[1fr_auto] content-center gap-3 px-4 py-3 outline-none transition-colors hover:bg-muted/30 focus-visible:bg-muted/45 focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/40 md:px-5 md:py-4"
@@ -128,7 +127,7 @@ export function DigestBriefCard({ brief, canRetryAi = false, interactionsByNewsI
             <ListTree className="size-5" strokeWidth={2} aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold tracking-tight md:text-2xl">{l("Pełne podsumowanie dnia", "Full daily briefing")}</h1>
+            <h1 className="text-xl font-semibold tracking-tight md:text-2xl">{l("Pełne podsumowanie", "Full briefing")}</h1>
           </div>
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <Clock3 className="size-3.5" aria-hidden="true" />
@@ -279,7 +278,7 @@ function SummaryReferenceLinks({
               </div>
               <div className="flex items-center justify-between gap-2 border-t border-border/70 px-2 py-1.5">
                 <a
-                  href={reference.sourceUrl ?? `/news/${reference.newsItemId}`}
+                  href={reference.sourceUrl ?? `/news/${reference.newsItemId}?from=%2F`}
                   target={reference.sourceUrl ? "_blank" : undefined}
                   rel={reference.sourceUrl ? "noreferrer" : undefined}
                   title={reference.title}
@@ -320,7 +319,7 @@ function ReferenceLinks({
         <span key={reference.newsItemId} className="group inline-flex items-center gap-1">
         <a
           key={reference.newsItemId}
-          href={reference.sourceUrl ?? `/news/${reference.newsItemId}`}
+          href={reference.sourceUrl ?? `/news/${reference.newsItemId}?from=%2F`}
           target={reference.sourceUrl ? "_blank" : undefined}
           rel={reference.sourceUrl ? "noreferrer" : undefined}
           title={reference.title}

@@ -5,6 +5,7 @@ export type PipelineStageRun = Database["public"]["Tables"]["pipeline_stage_runs
 
 export type StageResult = {
   complete?: boolean;
+  committed?: boolean;
   message?: string;
   metrics?: Json;
   nextAttemptAt?: string;

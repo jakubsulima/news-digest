@@ -1,3 +1,4 @@
+import {processCardJobs} from "@/lib/card-descriptions";
 import { after, NextResponse } from "next/server";
 
 import { scheduleDigestRunContinuation } from "@/lib/digest-run-continuation";
@@ -21,6 +22,7 @@ async function advanceActiveRunUntilIdle(requestUrl: string) {
   const run = await getActiveDigestRun();
 
   if (!run) {
+    await processCardJobs();
     return {
       advancedStage: null,
       message: "No active digest run.",

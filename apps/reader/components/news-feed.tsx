@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 
 type NewsFeedProps = {
+  account:string;
   initialFeed: ReaderFeedId;
   initialPage: ReaderFeedPage;
   initialPeriod: FeedPeriod;
@@ -39,7 +40,8 @@ type StoredFeedState = {
   filtersOpen: boolean;
   href: string;
   moreExpanded: boolean;
-  page: ReaderFeedPage;
+  account:string;
+  loaded:number;
   scrollY: number;
   selection: FeedSelection;
 };
@@ -95,7 +97,7 @@ function readStoredFeedState(href: string): StoredFeedState | null {
       && typeof parsed.filtersOpen === "boolean"
       && typeof parsed.moreExpanded === "boolean"
       && typeof parsed.scrollY === "number"
-      && Boolean(parsed.page?.grouped)
+      && typeof parsed.loaded==="number"
       && Boolean(parsed.selection)
       ? parsed as StoredFeedState
       : null;
@@ -131,6 +133,7 @@ function sendEvents(events: Array<Record<string, unknown>>) {
 }
 
 export function NewsFeed({
+  account,
   initialFeed,
   initialPage,
   initialPeriod,
@@ -151,6 +154,7 @@ export function NewsFeed({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [canPersist, setCanPersist] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const restore=useRef<{count:number;y:number}|null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const canPersistRef = useRef(false);
   const isLeavingRef = useRef(false);
@@ -158,13 +162,13 @@ export function NewsFeed({
   const exposedRecommendationsRef = useRef<Set<string>>(new Set());
   const didRecordVisitRef = useRef(false);
   const items = useMemo(() => pageItems(page), [page]);
-  const visibleUnreadItems = items.filter((item) => !item.readAt && !item.archivedAt);
+  const visibleUnreadItems = (moreExpanded ? items : items.slice(0,items.length-page.grouped.more.length)).filter((item) => !item.readAt && !item.archivedAt);
   const currentListHref = newsListHref(selection);
   const stateRef = useRef<StoredFeedState>({
     filtersOpen,
     href: currentListHref,
     moreExpanded,
-    page,
+    account,loaded:items.length,
     scrollY: 0,
     selection,
   });
@@ -172,7 +176,7 @@ export function NewsFeed({
     filtersOpen,
     href: currentListHref,
     moreExpanded,
-    page,
+    account,loaded:items.length,
     scrollY: typeof window === "undefined" ? 0 : window.scrollY,
     selection,
   };
@@ -189,11 +193,12 @@ export function NewsFeed({
   useEffect(() => {
     const href = normalizeNewsListHref(`${window.location.pathname}${window.location.search}`);
     rememberNewsListHref(href);
-    const stored = readStoredFeedState(href);
+    const saved=readStoredFeedState(href);
+    const stored=saved?.account===account?saved:null;
 
     if (stored) {
       setSelection(stored.selection);
-      setPage(stored.page);
+      if(stored.loaded>items.length) restore.current={count:stored.loaded,y:stored.scrollY};
       setMoreExpanded(stored.moreExpanded);
       setFiltersOpen(stored.filtersOpen);
     }
@@ -216,8 +221,15 @@ export function NewsFeed({
 
   useEffect(() => {
     if (!canPersist) return;
+    if(restore.current){
+      if(page.nextCursor && items.length<restore.current.count && !error){
+        if(!isLoading)void loadFeed(selection,page.nextCursor,true);
+        return;
+      }
+      window.scrollTo(0,restore.current.y);restore.current=null;
+    }
     storeFeedState({ ...stateRef.current, scrollY: window.scrollY });
-  }, [canPersist, filtersOpen, moreExpanded, page, selection]);
+  }, [canPersist, filtersOpen, moreExpanded, page, selection,isLoading,error]);
 
   useEffect(() => {
     function rememberScrollPosition() {
@@ -282,11 +294,12 @@ export function NewsFeed({
       const payload = (await response.json().catch(() => null)) as ReaderFeedPage & { error?: string };
       if (!response.ok || !payload?.grouped) throw new Error(payload?.error || l("Nie udało się wczytać feedu.", "Could not load the feed."));
 
+      if(controller.signal.aborted)return;
       if (append) {
         const appendedItems = pageItems(payload);
         setPage((current) => ({
           ...payload,
-          grouped: { ...current.grouped, more: [...current.grouped.more, ...appendedItems] },
+          grouped: selection.sort==="latest"?{...current.grouped,top:[...current.grouped.top,...appendedItems]}:{ ...current.grouped, more: [...current.grouped.more, ...appendedItems] },
         }));
         setMoreExpanded(true);
       } else {
@@ -328,7 +341,7 @@ export function NewsFeed({
     interactionOrigin: "direct" | "bulk" | "automatic" = "direct",
   ) {
     if (!sessionIdRef.current) return;
-    void sendEvents([{
+    const event={
       eventType,
       feed: page.selection.feed,
       interactionOrigin,
@@ -345,7 +358,9 @@ export function NewsFeed({
       sessionId: sessionIdRef.current,
       sortMode: page.selection.sort,
       storyClusterId: item.storyClusterId,
-    }]);
+    };
+    if(interactionOrigin==="bulk")return event;
+    void sendEvents([event]);
   }
 
   function trackExposure(item: RankedNewsItem, rank: number) {
@@ -391,19 +406,23 @@ export function NewsFeed({
 
   async function markVisibleAsRead() {
     if (isMarkingRead || !visibleUnreadItems.length) return;
-    const previousPage = page;
     const readAt = new Date().toISOString();
     setIsMarkingRead(true);
     setError(null);
-    for (const item of visibleUnreadItems) updateItem(item.id, (current) => ({ ...current, readAt }));
-
     try {
-      const response = await apiBatchRead(visibleUnreadItems.map((item) => item.id));
-      const payload = (await response.json().catch(() => null)) as { error?: string; ok?: boolean } | null;
-      if (!response.ok || !payload?.ok) throw new Error(payload?.error || l("Nie udało się oznaczyć materiałów jako przeczytane.", "Could not mark stories as read."));
-      visibleUnreadItems.forEach((item) => trackInteraction("read", item, items.indexOf(item), undefined, "bulk"));
+      for(let offset=0;offset<visibleUnreadItems.length;offset+=100){
+        const batch=visibleUnreadItems.slice(offset,offset+100);
+        const response=await apiBatchRead(batch.map(item=>item.id));
+        const payload=await response.json();
+        const ids=new Set<string>(payload.confirmed??[]);
+        setPage(current=>({...current,grouped:Object.fromEntries(Object.entries(current.grouped).map(([key,rows])=>[
+          key,rows.map(item=>ids.has(item.id)&&!item.readAt?{...item,readAt}:item)
+        ])) as ReaderFeedPage["grouped"]}));
+        const events=batch.flatMap(item=>ids.has(item.id)?trackInteraction("read",item,items.indexOf(item),undefined,"bulk")??[]:[]);
+        for(let i=0;i<events.length;i+=100) void sendEvents(events.slice(i,i+100));
+        if(!response.ok||!payload.ok)throw Error(l("Nie zapisano całej partii.","Some stories were not saved."));
+      }
     } catch (markError) {
-      setPage(previousPage);
       setError(markError instanceof Error ? markError.message : l("Nie udało się oznaczyć materiałów jako przeczytane.", "Could not mark stories as read."));
     } finally {
       setIsMarkingRead(false);
@@ -479,7 +498,7 @@ export function NewsFeed({
               onChange={(event) => changeSelection({ view: event.target.value as ReaderViewId })}
             >
               {VISIBLE_READER_VIEWS.map((view) => (
-                <option key={view.id} value={view.id}>{l(VIEW_LABELS[view.id][0], VIEW_LABELS[view.id][1])} ({page.viewCounts[view.id] || 0})</option>
+                <option key={view.id} value={view.id}>{l(VIEW_LABELS[view.id][0], VIEW_LABELS[view.id][1])}{page.selection.view!=="saved" || view.id==="saved" ? " ("+(page.viewCounts[view.id] || 0)+")" : ""}</option>
               ))}
             </select>
           </label>
@@ -515,10 +534,11 @@ export function NewsFeed({
         ) : null}
       </section>
 
+      <p role="status" className="text-sm text-muted-foreground">{l("Pokazano","Showing")} {items.length} {l("z","of")} {page.totalCount}</p>
       <div className={cn("grid gap-4 transition-opacity", isLoading && "pointer-events-none opacity-60")}>
         {items.length ? (
           <>
-            <NewsFeedSection exposureContextId={page.rankingContextId} label={l("Najważniejsze", "Top stories")} items={page.grouped.top} rankOffset={0} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
+            <NewsFeedSection exposureContextId={page.rankingContextId} label={selection.sort==="latest"?l("Najnowsze","Latest"):l("Najważniejsze", "Top stories")} items={page.grouped.top} rankOffset={0} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
             <NewsFeedSection exposureContextId={page.rankingContextId} label={l("Do działania", "Actionable")} items={page.grouped.actionable} rankOffset={actionableOffset} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
             <NewsFeedSection exposureContextId={page.rankingContextId} label={l("Warto wiedzieć", "Worth knowing")} items={page.grouped.worthKnowing} rankOffset={worthOffset} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
             {page.grouped.more.length ? (

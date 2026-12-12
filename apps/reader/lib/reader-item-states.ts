@@ -31,23 +31,17 @@ export async function setReaderItemState(
 
 export async function setReaderItemsRead(userId: string, newsItemIds: string[], enabled: boolean) {
   const supabase = createSupabaseAdminClient();
-  const uniqueItemIds = Array.from(new Set(newsItemIds)).slice(0, 100);
-
-  if (!uniqueItemIds.length) {
-    return;
+  const ids = [...new Set(newsItemIds)];
+  const confirmed: string[] = [];
+  const read_at = enabled ? new Date().toISOString() : null;
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const rows = ids.slice(offset, offset + 100).map((news_item_id) => ({ user_id: userId, news_item_id, read_at }));
+    const { data, error } = await supabase
+      .from("reader_item_states")
+      .upsert(rows, { onConflict: "news_item_id,user_id" })
+      .select("news_item_id");
+    if (error) break;
+    confirmed.push(...data.map((row) => row.news_item_id));
   }
-
-  const readAt = enabled ? new Date().toISOString() : null;
-  const rows: Array<Database["public"]["Tables"]["reader_item_states"]["Insert"]> = uniqueItemIds.map((newsItemId) => ({
-    news_item_id: newsItemId,
-    read_at: readAt,
-    user_id: userId,
-  }));
-  const { error } = await supabase.from("reader_item_states").upsert(rows, {
-    onConflict: "news_item_id,user_id",
-  });
-
-  if (error) {
-    throw error;
-  }
+  return confirmed;
 }

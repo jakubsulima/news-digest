@@ -5,6 +5,7 @@ export type RecommendationFeed = keyof DigestFeedTargets;
 export type RecommendationPolicyMode = "shadow" | "v2" | "v1";
 
 export type DigestRecommendationCandidate = {
+  confirmationOnly?: boolean;
   dedupeProfile: DedupeProfile;
   eligibilityReasons: string[];
   feed: RecommendationFeed;
@@ -38,6 +39,7 @@ export type DigestRecommendationDecision = {
 };
 
 export type DigestRecommendationInput = {
+  redistribute?:boolean;
   candidates: DigestRecommendationCandidate[];
   feedTargets: DigestFeedTargets;
   maxStoriesPerSource: number;
@@ -50,6 +52,7 @@ export type ReaderRecommendationCandidate = {
   id: string;
   preferenceAdjustment: number;
   selectedAt: string | null;
+  firstSelectedAt?:string|null;
   sourceCount: number;
   update: number;
 };

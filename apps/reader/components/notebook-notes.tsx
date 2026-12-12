@@ -18,9 +18,9 @@ import {
 } from "@/lib/reader-note-types";
 import { cn } from "@/lib/utils";
 
-type NotebookNotesProps = { initialNotes: ReaderNote[] };
+type NotebookNotesProps = {returnHref:string;filtered:boolean; initialNotes: ReaderNote[] };
 
-export function NotebookNotes({ initialNotes }: NotebookNotesProps) {
+export function NotebookNotes({ initialNotes,returnHref,filtered }: NotebookNotesProps) {
   const l = useLocalize();
   const [notes, setNotes] = useState(initialNotes);
 
@@ -36,7 +36,7 @@ export function NotebookNotes({ initialNotes }: NotebookNotesProps) {
             <NotebookPen aria-hidden="true" className="size-6" />
           </span>
           <div>
-            <p className="font-medium text-foreground">{l("Notatnik jest pusty", "Your notebook is empty")}</p>
+            <p className="font-medium text-foreground">{filtered?l("Brak pasujących notatek","No matching notes"):l("Notatnik jest pusty", "Your notebook is empty")}</p>
             <p className="mt-1 text-sm text-muted-foreground">{l("Zmień filtry albo dodaj notatkę z wybranego newsa.", "Change the filters or add a note from a story.")}</p>
           </div>
           <Link className={buttonVariants({ variant: "outline" })} href="/news">{l("Przejdź do newsów", "Browse news")}</Link>
@@ -50,7 +50,7 @@ export function NotebookNotes({ initialNotes }: NotebookNotesProps) {
       {notes.map((note) => (
         <NotebookNoteCard
           key={note.id}
-          note={note}
+          note={note} returnHref={returnHref}
           onDelete={() => setNotes((current) => current.filter((candidate) => candidate.id !== note.id))}
           onUpdate={replaceNote}
         />
@@ -60,12 +60,13 @@ export function NotebookNotes({ initialNotes }: NotebookNotesProps) {
 }
 
 type NotebookNoteCardProps = {
+  returnHref:string;
   note: ReaderNote;
   onDelete: () => void;
   onUpdate: (note: ReaderNote) => void;
 };
 
-function NotebookNoteCard({ note, onDelete, onUpdate }: NotebookNoteCardProps) {
+function NotebookNoteCard({ returnHref,note, onDelete, onUpdate }: NotebookNoteCardProps) {
   const l = useLocalize();
   const [editing, setEditing] = useState(false);
   const [noteText, setNoteText] = useState(note.noteText);
@@ -137,7 +138,7 @@ function NotebookNoteCard({ note, onDelete, onUpdate }: NotebookNoteCardProps) {
           </div>
         </div>
         <CardTitle>
-          {note.newsItemId ? <Link href={`/news/${note.newsItemId}`} className="hover:underline">{note.title}</Link> : note.title}
+          {note.newsItemId ? <Link href={`/news/${note.newsItemId}?from=${encodeURIComponent(returnHref)}`} className="hover:underline">{note.title}</Link> : note.title}
         </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3">

@@ -145,6 +145,7 @@ function dedupeCandidateKeys(profile: DedupeProfile) {
     keys.add(`fingerprint:${profile.fingerprint}`);
   }
 
+  if(profile.vote)keys.add("vote:"+profile.vote.chamber+":"+profile.vote.ref);
   const informativeTitleTokens = [...profile.titleTokens].sort(
     (left, right) => Number(/\d/.test(right)) - Number(/\d/.test(left)) || right.length - left.length,
   );
@@ -614,19 +615,10 @@ async function updateSourceStoryObservations(
     }
   }
 
-  await Promise.all(
-    [...sourceStats.values()].map(async (stats) => {
-      let update = supabase
-        .from("source_run_observations")
-        .update({ confirmation_story_count: stats.confirmed.size, unique_story_count: stats.stories.size })
-        .eq("digest_run_id", digestRunId);
-      update = stats.readerSourceId
-        ? update.eq("reader_source_id", stats.readerSourceId)
-        : update.eq("source_url", stats.sourceUrl);
-      const { error } = await update;
-      if (error) throw error;
-    }),
-  );
+  const {error:countsError}=await supabase.rpc("update_source_counts",{
+    p_run:digestRunId,p_counts:[...sourceStats.values()].map(s=>({readerSourceId:s.readerSourceId,sourceUrl:s.sourceUrl,stories:s.stories.size,confirmations:s.confirmed.size})),
+  });
+  if(countsError)throw countsError;
 }
 
 export const runStoryClusteringStage: StageRunner = async ({ digestRunId }) => {
