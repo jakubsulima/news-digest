@@ -21,7 +21,7 @@ const NVIDIA_REQUEST_TIMEOUT_MS = 20_000;
 const DAILY_BRIEF_INITIAL_TIMEOUT_MS = 60_000;
 const FULL_BRIEF_MIN_WORDS = 280;
 const FULL_BRIEF_MAX_WORDS = 500;
-export const LEAD_INSTRUCTIONS = "Lead: 2–3 krótkie zdania. Wyjaśnij wspólny kontekst lub następstwa potwierdzone w źródłach. Nie wyliczaj nagłówków ani nie łącz niezależnych zdarzeń na siłę. W razie braku związku rozwiń główny fakt. Przypisy podaj tylko w summaryArticleIndexes. Fikcyjny przykład formy dla informacji o nocnych kursach i remoncie dworca: „W weekend pasażerowie będą mogli dojechać na lotnisko także nocą. Na dworcu muszą przewidzieć więcej czasu na przesiadkę z powodu zamknięcia wejścia.”, summaryArticleIndexes=[0,1]. Nie przenoś tych danych do odpowiedzi. W whatHappened podaj jedno zdanie uzupełniające tytuł.";
+export const LEAD_INSTRUCTIONS = "Lead: 2–3 krótkie zdania. Wyjaśnij wspólny kontekst lub następstwa potwierdzone w źródłach. Nie wyliczaj nagłówków ani nie łącz niezależnych zdarzeń na siłę. W razie braku związku rozwiń główny fakt. Przypisy podaj tylko w summaryArticleIndexes. Fikcyjny przykład formy dla informacji o nocnych kursach i remoncie dworca: „W weekend pasażerowie będą mogli dojechać na lotnisko także nocą. Na dworcu muszą przewidzieć więcej czasu na przesiadkę z powodu zamknięcia wejścia.”, summaryArticleIndexes=[0,1]. Nie przenoś tych danych do odpowiedzi. W whatHappened podaj jedno zdanie uzupełniające tytuł. W whyItMatters dodaj krótkie zdanie po polsku o konkretnym skutku dla odbiorcy, tylko jeśli wynika ze źródła. Nie powtarzaj zdań z leadu ani whatHappened. Jeśli brak potwierdzonego skutku, powtórz whatHappened zamiast spekulować.";
 const SECTION_MIN_WORDS = 60;
 const SECTION_MAX_WORDS = 110;
 const DAILY_BRIEF_MAX_SOURCE_ARTICLES = 10;

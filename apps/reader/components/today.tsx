@@ -6,7 +6,7 @@ import { TodayBrief } from "./digest-brief";
 import { NewsNoteAction } from "./news-note-action";
 import { useLocalize, useReaderLocale } from "./reader-locale-provider";
 import { DigestRunPanel, type DigestRunPanelProps } from "./digest-run-panel";
-import { storyFact, storyText } from "@/lib/story-text";
+import { storyPreview, storyText } from "@/lib/story-text";
 import type { TodayPage, todayDetails } from "@/lib/today";
 import type { getLatestDigestBrief } from "@/lib/digest-brief";
 import { localeTag } from "@/lib/reader-locale";
@@ -31,19 +31,34 @@ function useFeedLabel() {
   return (id: string) => l(READER_FEEDS.find((f) => f.id === id)?.label ?? id, feedLabels[id] ?? id);
 }
 
+function previewFor(item: Item, pl: boolean, brief?: import("@/lib/digest-brief").DigestBrief) {
+  const translated = pl ? item.translation : null;
+  const matches = (ref: { publicationId?: string; newsItemId: string; source: string; title: string }) =>
+    ref.publicationId === item.digest_run_id && ref.newsItemId === item.news_item_id &&
+    ref.source === item.source && ref.title === item.title;
+  const highlight = pl ? brief?.highlights.find(matches) : undefined;
+  const paragraph = pl && !translated?.summary && item.language === "en" && !item.limited
+    ? brief?.sections.flatMap((section) => section.paragraphs)
+        .find((p) => p.references.length === 1 && matches(p.references[0]))?.text
+    : undefined;
+  return storyPreview(item, translated, highlight, paragraph ?? "", brief?.summary ?? "");
+}
+
 function Story({
   item,
   showChange,
   open,
   onToggle,
-  highlight,
+  preview,
+  inlineImpact,
   onPatch,
 }: {
   item: Item;
   showChange: boolean;
   open: boolean;
   onToggle: () => void;
-  highlight?: import("@/lib/digest-brief").DigestBriefHighlight;
+  preview: ReturnType<typeof storyPreview>;
+  inlineImpact: boolean;
   onPatch: (value: Partial<Item>) => void;
 }) {
   const l = useLocalize(),
@@ -127,10 +142,7 @@ function Story({
   }
   const pl = useReaderLocale() === "pl";
   const translated = pl ? item.translation : null;
-  const title = translated?.title ?? item.title;
-  const fact = pl && highlight && !item.limited ? storyFact(highlight.whatHappened, title, item.title) : "";
-  const description = fact || translated?.summary || item.summary;
-  const impact = fact && highlight?.whyItMatters;
+  const { title, description, impact } = preview;
   const saveLabel = item.saved ? l("Usuń zakładkę", "Remove bookmark") : l("Zapisz", "Save");
   const change = {
     new: l("Nowe", "New"),
@@ -139,9 +151,9 @@ function Story({
     source: l("Doszło źródło", "New source"),
   }[item.change];
   const current = detail?.current;
-  const context = current && storyText(current.summary, current.title, description).join(" ");
+  const context = current && storyText(current.summary, current.title, description, impact).join(" ");
   const translatedContext =
-    translated && detail?.translation && storyText(detail.translation, title, description).join(" ");
+    translated && detail?.translation && storyText(detail.translation, title, description, impact).join(" ");
   const variants = current?.variants ?? [];
   const sources = new Map(variants.filter((v) => v.readerSourceId).map((v) => [v.readerSourceId!, v.name]));
   return (
@@ -153,7 +165,12 @@ function Story({
           onClick={onToggle}
         >
           <span className="font-semibold leading-snug md:text-lg">{title}</span>
-          {description && <span className="text-[0.9375rem] leading-snug md:text-base">{description}</span>}
+          {description && (
+            <span className="text-[0.9375rem] leading-snug md:text-base">
+              <span>{description}</span>
+              {inlineImpact && <> <span className="font-medium text-primary">{impact}</span></>}
+            </span>
+          )}
           <span className="mt-1 text-xs text-muted-foreground">
             {!item.article_date ? l("Dodano ", "Added ") : ""}
             {time(item.article_date || item.first)} · {feedLabel(item.feed)} · {item.source}
@@ -181,10 +198,10 @@ function Story({
       {open && !current && !message && <p role="status">{l("Wczytuję…", "Loading…")}</p>}
       {open && current && (
         <div className="mt-3 grid gap-3 rounded-xl bg-muted/40 p-3">
-          {impact && impact !== description && <p>{impact}</p>}
+          {impact && !inlineImpact && <p>{impact}</p>}
           {translatedContext && <p>{translatedContext}</p>}
           {translated && current.title !== title && <strong lang={item.language}>{current.title}</strong>}
-          {pl && item.language === "en" && !translated && !fact && (
+          {pl && item.language === "en" && !translated && description === item.summary && (
             <p className="text-sm text-muted-foreground">
               {item.translating ? "Polski opis w przygotowaniu" : "Opis niedostępny"}
             </p>
@@ -376,35 +393,34 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
       if (!c.signal.aborted) setBusy(false);
     }
   }
-  const render = (i: Item) => (
-    <Story
-      key={i.news_item_id + i.digest_run_id}
-      showChange={!page.firstVisit}
-      open={expanded.includes(i.news_item_id)}
-      onToggle={() =>
-        setExpanded((ids) =>
-          ids.includes(i.news_item_id) ? ids.filter((id) => id !== i.news_item_id) : [...ids, i.news_item_id],
-        )
-      }
-      highlight={
-        brief?.brief.digestRunId === version
-          ? brief.brief.highlights.find(
-              (h) =>
-                h.publicationId === i.digest_run_id &&
-                h.newsItemId === i.news_item_id &&
-                h.source === i.source &&
-                h.title === i.title &&
-                h.whatHappened !== i.title,
-            )
-          : undefined
-      }
-      item={{ ...i, ...overrides.current.get(i.news_item_id) }}
-      onPatch={(changes) => {
-        overrides.current.set(i.news_item_id, { ...overrides.current.get(i.news_item_id), ...changes });
-        setPage((p) => ({ ...p }));
-      }}
-    />
-  );
+  const edition = brief?.brief.digestRunId === version ? brief.brief : undefined;
+  const previews = page.items.map((item) => previewFor(item, locale === "pl", edition));
+  const featured = page.featured ? Math.min(3, page.items.length) : 0;
+  const render = (i: Item, index: number) => {
+    const preview = previews[index];
+    const { description, impact } = preview;
+    const inlineImpact = index < featured && !!impact && description.length + impact.length <= 240 &&
+      !previews.slice(0, index).some((p) => p.impact === impact && p.description.length + impact.length <= 240);
+    return (
+      <Story
+        key={i.news_item_id + i.digest_run_id}
+        showChange={!page.firstVisit}
+        open={expanded.includes(i.news_item_id)}
+        onToggle={() =>
+          setExpanded((ids) =>
+            ids.includes(i.news_item_id) ? ids.filter((id) => id !== i.news_item_id) : [...ids, i.news_item_id],
+          )
+        }
+        preview={preview}
+        inlineImpact={inlineImpact}
+        item={{ ...i, ...overrides.current.get(i.news_item_id) }}
+        onPatch={(changes) => {
+          overrides.current.set(i.news_item_id, { ...overrides.current.get(i.news_item_id), ...changes });
+          setPage((p) => ({ ...p }));
+        }}
+      />
+    );
+  };
   const option = (key: string, value: string, label: string, count = true) => (
     <button
       key={value}
@@ -491,11 +507,11 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
         </button>
       )}
       {page.featured && page.dayTotal > 0 && (
-        <>
-          <section className="mt-5">
-            <h2 className="text-sm font-bold uppercase tracking-wider">{l("Najważniejsze", "Top stories")}</h2>
-            {page.items.slice(0, 3).map(render)}
-          </section>
+        <section className="mt-5" aria-labelledby="top-stories">
+          <div>
+            <h2 id="top-stories" className="text-sm font-bold uppercase tracking-wider">{l("Najważniejsze", "Top stories")}</h2>
+            {page.items.slice(0, featured).map(render)}
+          </div>
           {brief?.brief.digestRunId === version ? (
             <TodayBrief {...brief} total={page.dayTotal} />
           ) : (
@@ -506,7 +522,7 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
                 : l("Brak podsumowania tego wydania.", "No summary for this edition.")}
             </p>
           )}
-        </>
+        </section>
       )}
       <div ref={filterBar} className="mt-4 scroll-mt-20">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -548,7 +564,7 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
         {moreFilters && <div className="my-3 flex flex-wrap gap-2">{extra.map((args) => option(...args))}</div>}
         {!page.total && <p className="py-4">{l("Brak wyników.", "No results.")}</p>}
       </div>
-      <section aria-busy={busy}>{page.items.slice(page.featured ? 3 : 0).map((i) => render(i))}</section>
+      <section aria-busy={busy}>{page.items.slice(featured).map((i, index) => render(i, index + featured))}</section>
       <p role="status" className="py-3 text-sm text-muted-foreground">
         {l("Pokazano", "Showing")} {page.items.length} / {page.total}
       </p>

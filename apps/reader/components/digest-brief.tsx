@@ -186,8 +186,8 @@ export function TodayBrief({ brief, interactionsByNewsItemId, total }: DigestBri
   ]).size;
   return (
     <SourceActionsProvider key={brief.createdAt ?? brief.digestDate} initial={interactionsByNewsItemId}>
-      <section className="my-5 rounded-xl bg-muted/60 p-4 [overflow-wrap:anywhere]">
-        <h2 className="font-semibold">{brief.scope === "day"
+      <section className="mb-5 border-b py-4 [overflow-wrap:anywhere]">
+        <h2 className="text-sm font-semibold text-primary">{brief.scope === "day"
           ? l("Podsumowanie dnia", "Daily summary")
           : l("Podsumowanie ostatniego pobrania", "Latest briefing")}</h2>
         <p className="mt-2 leading-relaxed" lang="pl">{brief.summary}</p>

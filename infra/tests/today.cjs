@@ -231,6 +231,17 @@ server.listen(54321, "127.0.0.1", async () => {
             .first()
             .getByText(locale === "pl" ? highlights[0].whatHappened : fact, { exact: true })
             .waitFor();
+          const impact = cards.first().getByText(highlights[0].whyItMatters, { exact: true });
+          assert.equal(await impact.count(), locale === "pl" ? 1 : 0);
+          if (locale === "pl" && width === 390) {
+            assert.equal(await cards.getByText(highlights[0].whyItMatters, { exact: true }).count(), 1);
+            const thirdCard = await cards.nth(2).boundingBox();
+            assert.ok(thirdCard.y + thirdCard.height < 844);
+            await page.screenshot({ path: "/tmp/dnd-merged.png" });
+            await cards.first().getByRole("button").first().click();
+            await button("Dodaj notatkę").first().waitFor();
+            assert.equal(await impact.count(), 1);
+          }
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
           await page.evaluate(() => {
             document.documentElement.style.fontSize = "125%";
