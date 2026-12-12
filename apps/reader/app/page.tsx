@@ -34,56 +34,55 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     .filter(Boolean);
   if (process.env.READER_TODAY === "off" || (preview?.length && !preview.includes(user.email?.toLowerCase() ?? "")))
     return legacyHome(user);
-  const day = (await searchParams).day;
+  const day = z.iso.date().safeParse((await searchParams).day).data;
   const [page, locale, digestRun] = await Promise.all([
-    getToday(user.id, { date: z.iso.date().safeParse(day).data }),
+    getToday(user.id, { date: day }),
     getReaderLocale(),
     getDigestRunStatus(),
   ]);
-  const date = page?.date ?? getWarsawDate();
-  const label = new Intl.DateTimeFormat(localeTag(locale), {
-    day: "numeric",
-    month: "long",
-    timeZone: "Europe/Warsaw",
-  }).format(new Date(date + "T12:00Z"));
   const retry =
     digestRun?.status === "failed"
       ? retryDigestRun
-      : digestRun?.status === "succeeded" && ["fallback", "failed"].includes(digestRun.briefJob?.status ?? "")
+      : digestRun?.status === "succeeded" &&
+          ["fallback", "failed", "skipped"].includes(digestRun.briefJob?.status ?? "")
         ? retryAiDigestBrief
         : null;
+  const panel = {
+    initialRun: digestRun,
+    retrySlot:
+      retry && digestRun ? (
+        <form action={retry.bind(null, digestRun.id)}>
+          <Button type="submit">
+            <RotateCcw />
+            {retry === retryAiDigestBrief
+              ? localize(locale, "Ponów AI", "Retry AI")
+              : localize(locale, "Ponów etap", "Retry stage")}
+          </Button>
+        </form>
+      ) : null,
+  };
   return (
     <>
-      <AppNavbar email={user.email || "Reader"} mobileContext={label} signOut={signOut} />
-      <main id="page-top" className="mx-auto w-full max-w-4xl px-4 pb-24 md:px-6 md:pt-5">
-        <DigestRunPanel
-          key={digestRun?.id + ":" + digestRun?.status}
-          initialRun={digestRun}
-          storyCount={page?.dayTotal ?? 0}
-          retrySlot={
-            retry && digestRun ? (
-              <form action={retry.bind(null, digestRun.id)}>
-                <Button type="submit">
-                  <RotateCcw />
-                  {retry === retryAiDigestBrief
-                    ? localize(locale, "Ponów AI", "Retry AI")
-                    : localize(locale, "Ponów etap", "Retry stage")}
-                </Button>
-              </form>
-            ) : null
-          }
-        />
+      <AppNavbar email={user.email || "Reader"} signOut={signOut} />
+      <main id="page-top" className="mx-auto w-full max-w-3xl px-4 pb-24 md:px-6 md:pt-5">
         {page ? (
-          <Today
-            key={user.id + date}
-            initial={page}
-            today={getWarsawDate()}
-            briefStatus={digestRun?.briefJob?.status ?? ""}
-          />
+          <Today key={user.id + (day ?? "")} initial={page} today={getWarsawDate()} panel={panel} />
         ) : (
-          <p className="py-10">
-            {localize(locale, "Pobierz newsy, aby rozpocząć przegląd.", "Fetch news to start reading.")}
-          </p>
+          <>
+            <DigestRunPanel
+              key={digestRun?.id + ":" + digestRun?.status}
+              {...panel}
+              heading={<h1 className="text-xl font-semibold">{day || localize(locale, "Dzisiaj", "Today")}</h1>}
+            />
+            <p className="py-10">
+              {localize(locale, "Brak wydarzeń.", "No stories yet.")}
+              {day && (
+                <a className="ml-2 underline" href="/">
+                  {localize(locale, "Dzisiaj", "Today")}
+                </a>
+              )}
+            </p>
+          </>
         )}
       </main>
     </>

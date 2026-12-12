@@ -28,16 +28,14 @@ const rows = Array.from({ length: 501 }, (_, i) => ({
   selection_score: 90 - (i % 50),
   published_at: date + "T" + String(8 + (i % 7)).padStart(2, "0") + ":00:00Z",
 }));
-const highlights = rows
-  .slice(0, 3)
-  .map((r, i) => ({
-    newsItemId: r.id,
-    source: r.source,
-    title: r.title,
-    supportsSummary: true,
-    whatHappened: r.title,
-    whyItMatters: "Firmy muszą uwzględnić nowe opłaty w budżetach na przyszły rok.",
-  }));
+const highlights = rows.slice(0, 3).map((r, i) => ({
+  newsItemId: r.id,
+  source: r.source,
+  title: r.title,
+  supportsSummary: true,
+  whatHappened: r.title,
+  whyItMatters: "Firmy muszą uwzględnić nowe opłaty w budżetach na przyszły rok.",
+}));
 const summary = {
   digest_run_id: run,
   digest_date: date,
@@ -79,6 +77,10 @@ const ledger = [
   ...rows.slice(0, 18).map((r, i) => publication(r, i, early)),
   ...rows.slice(11, 25).map((r, i) => publication(r, i, stamp)),
 ];
+let wholeDay = false,
+  firstVisit = false,
+  failed = false,
+  aiFailed = false;
 let generated = false,
   latestRun = run;
 const calls = [];
@@ -110,11 +112,16 @@ const server = http.createServer((req, res) => {
       .slice(start, start + Number(p.get("limit") || 501))
       .map((r) => ({ ...r, run: r.raw_payload.digestRunId }));
   } else if (t === "digest_runs" && !p.has("status"))
-    data = [{ id: latestRun, status: "succeeded", report_date: date, finished_at: stamp, metadata: {} }];
+    data = [
+      { id: latestRun, status: failed ? "failed" : "succeeded", report_date: date, finished_at: stamp, metadata: {} },
+    ];
+  else if (t === "digest_brief_jobs" && aiFailed) data = [{ status: "failed" }];
+  else if (t === "pipeline_stage_runs" && wholeDay && p.has("stage_name")) data = [{ metrics: { briefScope: "day" } }];
   else if (t === "digest_summaries") data = generated ? [summary] : [];
   else if (t === "source_run_observations") data = [{ source_name: "Nieczynny kanał" }];
   else if (t === "reader_item_states") data = [{ news_item_id: rows[500].id, saved_at: stamp }];
-  else if (t === "reader_profiles") data = [{ last_today_at: early, last_feed_visited_at: "2026-12-09T01:00:00Z" }];
+  else if (t === "reader_profiles")
+    data = [{ last_today_at: firstVisit ? null : early, last_feed_visited_at: "2026-12-09T01:00:00Z" }];
   if (url.pathname.startsWith("/rest")) calls.push(t + "=" + data.length);
   res.end(JSON.stringify(data));
 });
@@ -134,25 +141,40 @@ server.listen(54321, "127.0.0.1", async () => {
     await page.waitForURL(url, { timeout: 5000 }).catch(() => {});
     const times = [],
       sizes = [];
+    // Measure in the browser so Playwright locator polling does not inflate the timing.
+    await page.addInitScript(() => {
+      if (location.pathname !== "/") return;
+      function checkTitles() {
+        const cards = document.querySelectorAll("article[id^=story-]");
+        if (cards.length >= 3 && cards[2].getBoundingClientRect().height > 0) {
+          performance.mark("three-stories");
+        } else if (performance.now() < 5000) requestAnimationFrame(checkTitles);
+      }
+      requestAnimationFrame(checkTitles);
+    });
     calls.length = 0;
     for (let i = 0; i < 30; i++) {
-      const start = performance.now();
       const resp = await page.goto(url, { waitUntil: "commit" });
       await page.getByText(rows[2].title, { exact: true }).first().waitFor({ state: "visible", timeout: 3500 });
-      times.push(performance.now() - start);
+      await page.waitForFunction(() => performance.getEntriesByName("three-stories").length > 0);
+      times.push(await page.evaluate(() => performance.getEntriesByName("three-stories")[0].startTime));
       sizes.push((await resp.body()).length);
     }
     times.sort((a, b) => a - b);
     console.log({ median: times[14], p95: times[28], size: sizes[0], requests: calls.length / 30 }, calls.slice(0, 20));
 
     if (!process.env.LEGACY) {
-      assert(!calls.some(c=>c.startsWith("news_items=")), "First render must not read news history");
+      assert(!calls.some((c) => c.startsWith("news_items=")), "First render must not read news history");
       const button = (name) => page.getByRole("button", { name, exact: true });
       await page.screenshot({ path: "/tmp/dnd-today.png" });
       const cards = page.locator("article[id^=story-]");
       assert.equal(await cards.count(), 15);
       const third = await page.getByText(rows[2].title, { exact: true }).first().boundingBox();
       assert.ok(third.y + third.height < 844);
+      const fact = "Nowy cennik zacznie obowiązywać w marcu.";
+      const thirdFact = await cards.nth(2).getByText(fact, { exact: true }).boundingBox();
+      assert.ok(thirdFact.y + thirdFact.height < 844);
+      assert.equal(await cards.getByText(fact, { exact: true }).count(), 15);
       await button("Nowe 7").click();
       await page.getByText("Pokazano 7 / 7").waitFor();
       assert.equal(await cards.count(), 7);
@@ -160,28 +182,56 @@ server.listen(54321, "127.0.0.1", async () => {
       await button("Aktualizacje 3").click();
       await page.getByText("Pokazano 3 / 3").waitFor();
       await button("Cały dzień 25").click();
+      await page.getByText("Pokazano 15 / 25").waitFor();
       await button("Pokaż więcej").click();
       await page.getByText("Pokazano 25 / 25").waitFor();
       assert.equal(await cards.count(), 25);
+      assert.equal(await cards.getByText(fact, { exact: true }).count(), 25);
+      assert.equal(new Set(await cards.evaluateAll((nodes) => nodes.map((n) => n.id))).size, 25);
       await cards.first().getByRole("button").first().press("Enter");
       await button("Dodaj notatkę").first().click();
       await page.locator("textarea").first().fill("Szkic");
       generated = true;
       await page.evaluate(() => window.dispatchEvent(new Event("reader-brief-ready")));
-      await page
-        .locator("summary")
-        .filter({ hasText: "Podsumowanie ostatniego pobrania" })
-        .waitFor({ state: "attached" });
+      await page.locator("h2").filter({ hasText: "Podsumowanie ostatniego pobrania" }).waitFor({ state: "attached" });
       assert.equal(await page.locator("textarea").first().inputValue(), "Szkic");
       await page.keyboard.press("Escape");
       await button("Zapisz").first().click();
       await button("Usuń zakładkę").first().waitFor();
+      const lead = page.getByText(summary.summary, { exact: true });
+      await lead.waitFor();
+      await page.locator("summary").filter({ hasText: "Pełna analiza" }).click();
+      assert.equal(await lead.count(), 1);
+      assert.equal(await cards.count(), 25);
+      await button("Filtry").click();
+      await button("Oprogramowanie 25").click();
+      await page.getByText("Pokazano 12 / 25").waitFor();
+      assert.equal(await cards.first().getAttribute("id"), "story-" + rows[0].id);
+      await button("Najnowsze").click();
+      await page.getByRole("button", { name: "Najnowsze", pressed: true }).waitFor();
+      await page.getByText("Pokazano 12 / 25").waitFor();
+      assert.equal(await lead.count(), 0);
+      await button("Polska 0").click();
+      await page.getByText("Brak wyników.").waitFor();
+      await button("Cały dzień 25").click();
+      await lead.waitFor();
+      await button("Usuń zakładkę").first().waitFor();
+      await page.screenshot({ path: "/tmp/quick-today.png" });
+      wholeDay = true;
+      highlights[0].whatHappened = "Klienci otrzymają dwa miesiące na przeniesienie usług.";
       for (const width of [320, 390, 1280]) {
         await page.setViewportSize({ width, height: 844 });
         for (const locale of ["en", "pl"]) {
           await page.context().addCookies([{ url, name: "reader-locale", value: locale }]);
           await page.goto(url);
           await page.getByText(rows[2].title, { exact: true }).first().waitFor();
+          await lead.waitFor();
+          await page.getByRole("heading", { name: locale === "pl" ? "Podsumowanie dnia" : "Daily summary" }).waitFor();
+          await cards
+            .first()
+            .getByText(locale === "pl" ? highlights[0].whatHappened : fact, { exact: true })
+            .waitFor();
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
           await page.evaluate(() => {
             document.documentElement.style.fontSize = "125%";
             document.documentElement.classList.add("dark");
@@ -194,7 +244,10 @@ server.listen(54321, "127.0.0.1", async () => {
       }
       // Mock only the operator API. A real server render and cursor read follow publication.
       const publicationTimes = [];
-      let added;
+      let added, release;
+      const waitForDraft = new Promise((resolve) => {
+        release = resolve;
+      });
       await page.route("**/api/digest-runs", async (route) => {
         const starting = route.request().method() === "POST";
         if (starting) {
@@ -205,7 +258,10 @@ server.listen(54321, "127.0.0.1", async () => {
             score: 110 + index,
             digest_run_id: latestRun,
           };
-        } else if (ledger.at(-1) !== added) ledger.push(added);
+        } else if (ledger.at(-1) !== added) {
+          await waitForDraft;
+          ledger.push(added);
+        }
         const status = starting ? "running" : "succeeded";
         await route.fulfill({
           json: {
@@ -222,7 +278,21 @@ server.listen(54321, "127.0.0.1", async () => {
       });
       for (let i = 0; i < 30; i++) {
         const start = performance.now();
-        await button("Pobierz newsy").click();
+        await button("Odśwież").click();
+        const showNew = page.getByRole("button", { name: /Pokaż nowe/ });
+        if (!i) {
+          await cards.first().getByRole("button").first().press("Enter");
+          await cards.first().getByRole("button", { name: "Dodaj notatkę" }).click();
+          await page.locator("textarea").fill("Moja notatka");
+          release();
+          await page.getByText(/Pokaż nowe/).waitFor({ state: "attached" });
+          assert.equal(await page.locator("textarea").inputValue(), "Moja notatka");
+          await page.keyboard.press("Escape");
+          await showNew.click();
+          await button("Wróć do lektury").click();
+          await cards.first().getByRole("button", { name: "Dodaj notatkę" }).waitFor();
+        }
+        await showNew.click();
         await page
           .getByText(rows[i + 25].title, { exact: true })
           .first()
@@ -239,6 +309,26 @@ server.listen(54321, "127.0.0.1", async () => {
         ),
         false,
       );
+      generated = false;
+      firstVisit = true;
+      for (const n of [3, 1, 0]) {
+        ledger.length = n;
+        await page.goto(url + "?day=" + date);
+        await page.getByRole("heading", { name: n ? "10 grudnia" : date }).waitFor();
+        assert.equal(await cards.count(), n);
+        assert.equal(await page.getByText("Pozostałe wydarzenia").count(), 0);
+        assert.equal(await page.getByRole("button", { name: /^Nowe / }).count(), 0);
+      }
+      await page.getByText("Brak wydarzeń.").waitFor();
+      failed = true;
+      await page.goto(url);
+      await button("Ponów etap").waitFor();
+      failed = false;
+      aiFailed = true;
+      ledger.push(publication(rows[0], 0, stamp));
+      await page.goto(url);
+      await button("Ponów AI").waitFor();
+      assert.equal(await cards.count(), 1);
       assert.deepEqual(pageErrors, []);
       console.log("Today interactions OK");
     }

@@ -4,6 +4,7 @@ import { getWarsawDate } from "./date-utils";
 import { getReaderDigestSettings } from "./digest-settings";
 import { getReaderNewsItemInteractions, sourceVariantsFromJson } from "./news";
 import { createSupabaseAdminClient } from "./supabase";
+import { storyFact } from "./story-text";
 import { dayPage, mergeDay, type DayFilter, type Publication } from "./today-model";
 
 type Request = DayFilter & { date?: string; version?: string; since?: string | null; cursor?: string };
@@ -96,9 +97,9 @@ export async function getToday(userId: string, request: Request = {}) {
     cursor: next
       ? Buffer.from(JSON.stringify({ ...filter, date, version, since, offset: next })).toString("base64url")
       : null,
-    items: items.map(({ sources, content_hash, score, translation_key, ...item }, i) => {
+    items: items.map(({ sources, content_hash, score, translation_key, ...item }) => {
       const job = jobs?.data?.find((j) => j.key === translation_key);
-      const translation = job?.result as { title: string; summary: string } | null;
+      const translation = (job?.state === "ready" ? job.result : null) as { title: string; summary: string } | null;
       const translating = job?.state === "pending" || job?.state === "running";
       const state = states?.data.find((row) => row.news_item_id === item.news_item_id);
       const feedback = interactions[item.news_item_id];
@@ -110,10 +111,23 @@ export async function getToday(userId: string, request: Request = {}) {
       if (!Object.keys(active).length && feedback.feedback && feedback.feedbackReason !== "source")
         active[feedback.feedbackReason ?? "topic"] = feedback.feedback;
       return {
-        ...item,
-        translation,
+        news_item_id: item.news_item_id,
+        digest_run_id: item.digest_run_id,
+        title: item.title,
+        source: item.source,
+        language: item.language,
+        limited: item.limited,
+        feed: item.feed,
+        change: item.change,
+        tags: { kind: item.tags.kind },
+        first: item.first,
+        article_date: item.article_date,
+        translation: translation && {
+          title: translation.title,
+          summary: storyFact(translation.summary, translation.title, item.title),
+        },
         translating,
-        summary: page.featured && i < 3 ? item.summary.split(/(?<=[.!?])\s/)[0] : "",
+        summary: storyFact(item.summary, item.title),
         sourceCount: sources.length,
         saved: Boolean(state?.saved_at),
         read: Boolean(state?.read_at),
@@ -129,12 +143,20 @@ export async function todayDetails(run: string, id: string) {
   const db = createSupabaseAdminClient();
   const { data, error } = await db
     .from("digest_publications")
-    .select("card,published_at,story_cluster_id,content_hash")
+    .select("card,published_at,story_cluster_id,translation_key")
     .eq("digest_run_id", run)
     .eq("news_item_id", id)
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
+  const translation = data.translation_key
+    ? await db
+        .from("digest_card_jobs")
+        .select("result")
+        .eq("key", data.translation_key)
+        .eq("state", "ready")
+        .maybeSingle()
+    : null;
   const { data: history, error: historyError } = await db
     .from("digest_publications")
     .select("card,published_at")
@@ -154,6 +176,7 @@ export async function todayDetails(run: string, id: string) {
     };
   });
   return {
+    translation: (translation?.data?.result as { summary: string } | null)?.summary,
     current: versions[0],
     previous: versions.find(
       (v) =>

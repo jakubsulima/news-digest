@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Bookmark, ChevronDown, ChevronUp, ExternalLink } from "lucide-react";
-import { DigestBriefCard } from "./digest-brief";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Bookmark, ExternalLink, SlidersHorizontal } from "lucide-react";
+import { TodayBrief } from "./digest-brief";
 import { NewsNoteAction } from "./news-note-action";
 import { useLocalize, useReaderLocale } from "./reader-locale-provider";
-import { TodaySources } from "./today-sources";
+import { DigestRunPanel, type DigestRunPanelProps } from "./digest-run-panel";
+import { storyFact, storyText } from "@/lib/story-text";
 import type { TodayPage, todayDetails } from "@/lib/today";
 import type { getLatestDigestBrief } from "@/lib/digest-brief";
 import { localeTag } from "@/lib/reader-locale";
@@ -32,19 +33,22 @@ function useFeedLabel() {
 
 function Story({
   item,
-  featured,
+  showChange,
+  open,
+  onToggle,
   highlight,
   onPatch,
 }: {
   item: Item;
-  featured: boolean;
+  showChange: boolean;
+  open: boolean;
+  onToggle: () => void;
   highlight?: import("@/lib/digest-brief").DigestBriefHighlight;
   onPatch: (value: Partial<Item>) => void;
 }) {
   const l = useLocalize(),
     feedLabel = useFeedLabel();
   const [detail, setDetail] = useState<Detail>();
-  const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   useEffect(() => {
@@ -123,7 +127,9 @@ function Story({
   }
   const pl = useReaderLocale() === "pl";
   const translated = pl ? item.translation : null;
-  const fact = pl && highlight && !item.limited ? highlight.whatHappened : null;
+  const title = translated?.title ?? item.title;
+  const fact = pl && highlight && !item.limited ? storyFact(highlight.whatHappened, title, item.title) : "";
+  const description = fact || translated?.summary || item.summary;
   const impact = fact && highlight?.whyItMatters;
   const saveLabel = item.saved ? l("Usuń zakładkę", "Remove bookmark") : l("Zapisz", "Save");
   const change = {
@@ -133,6 +139,9 @@ function Story({
     source: l("Doszło źródło", "New source"),
   }[item.change];
   const current = detail?.current;
+  const context = current && storyText(current.summary, current.title, description).join(" ");
+  const translatedContext =
+    translated && detail?.translation && storyText(detail.translation, title, description).join(" ");
   const variants = current?.variants ?? [];
   const sources = new Map(variants.filter((v) => v.readerSourceId).map((v) => [v.readerSourceId!, v.name]));
   return (
@@ -141,34 +150,25 @@ function Story({
         <button
           className="flex min-w-0 flex-1 flex-col items-start gap-1 text-left"
           aria-expanded={open}
-          onClick={() => setOpen(!open)}
+          onClick={onToggle}
         >
-          <span className="text-xs text-muted-foreground">
+          <span className="font-semibold leading-snug md:text-lg">{title}</span>
+          {description && <span className="text-[0.9375rem] leading-snug md:text-base">{description}</span>}
+          <span className="mt-1 text-xs text-muted-foreground">
             {!item.article_date ? l("Dodano ", "Added ") : ""}
-            {time(item.article_date || item.first)} · {feedLabel(item.feed)} · {change}
+            {time(item.article_date || item.first)} · {feedLabel(item.feed)} · {item.source}
+            {item.sourceCount > 1 && " · " + l("Źródła", "Sources") + " " + item.sourceCount}
+            {(item.limited || !description) && l(" · Ograniczony materiał", " · Limited evidence")}
+            {showChange && item.change !== "earlier" && <span className="text-primary"> · {change}</span>}
             {item.tags.kind === "poll"
               ? l(" · Sondaż", " · Poll")
               : item.tags.kind
                 ? l(" · Komentarz", " · Opinion")
                 : ""}
           </span>
-          <span className={featured ? "font-semibold leading-tight md:text-xl" : "font-medium leading-snug"}>
-            {translated?.title ?? item.title}
-          </span>
-          {featured && (impact || translated || item.summary !== item.title) && (
-            <span className="line-clamp-2 text-sm text-muted-foreground">
-              {impact || translated?.summary || item.summary}
-            </span>
-          )}
-          <span className="text-xs text-muted-foreground">
-            {item.source} ·{" "}
-            {item.limited
-              ? l("Ograniczony materiał", "Limited evidence")
-              : l("Źródła", "Sources") + " " + item.sourceCount}
-          </span>
         </button>
         <button
-          className="grid size-10 shrink-0 place-items-center rounded-full hover:bg-muted"
+          className="grid size-10 shrink-0 place-items-center rounded-full hover:bg-muted aria-pressed:text-primary"
           aria-label={saveLabel}
           title={saveLabel}
           aria-pressed={item.saved}
@@ -177,32 +177,19 @@ function Story({
         >
           <Bookmark className="size-5" fill={item.saved ? "currentColor" : "none"} />
         </button>
-        <button
-          className="grid size-9 shrink-0 place-items-center"
-          aria-expanded={open}
-          aria-label={l("Treść i akcje", "Details and actions")}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
-        </button>
       </div>
       {open && !current && !message && <p role="status">{l("Wczytuję…", "Loading…")}</p>}
       {open && current && (
         <div className="mt-3 grid gap-3 rounded-xl bg-muted/40 p-3">
-          {fact && <p>{fact}</p>}
-          {impact && <p>{impact}</p>}
-          {translated && (
-            <>
-              {!fact && <p>{translated.summary}</p>}
-              <strong lang={item.language}>{current.title}</strong>
-            </>
-          )}
+          {impact && impact !== description && <p>{impact}</p>}
+          {translatedContext && <p>{translatedContext}</p>}
+          {translated && current.title !== title && <strong lang={item.language}>{current.title}</strong>}
           {pl && item.language === "en" && !translated && !fact && (
             <p className="text-sm text-muted-foreground">
               {item.translating ? "Polski opis w przygotowaniu" : "Opis niedostępny"}
             </p>
           )}
-          <p lang={item.language}>{current.summary}</p>
+          {context && <p lang={item.language}>{context}</p>}
           {detail?.previous && (
             <details>
               <summary className="cursor-pointer">
@@ -256,7 +243,27 @@ function Story({
   );
 }
 
-export function Today({ initial, today, briefStatus }: { initial: TodayPage; today: string; briefStatus: string }) {
+function readingAnchor() {
+  const element = Array.from(document.querySelectorAll("article[id^=story-]")).find(
+    (e) => e.getBoundingClientRect().bottom > 100 && e.getBoundingClientRect().top < window.innerHeight,
+  );
+  return element ? { id: element.id, top: element.getBoundingClientRect().top } : null;
+}
+
+export function Today({ initial, today, panel }: { initial: TodayPage; today: string; panel: DigestRunPanelProps }) {
+  const briefStatus = panel.initialRun?.briefJob?.status;
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const [moreFilters, setMoreFilters] = useState(false);
+  const filterBar = useRef<HTMLDivElement>(null);
+  const restore = useRef<{ id: string; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const anchor = restore.current;
+    if (!anchor) return;
+    restore.current = null;
+    const element = document.getElementById(anchor.id);
+    if (element) window.scrollBy(0, element.getBoundingClientRect().top - anchor.top);
+  });
+
   const l = useLocalize(),
     locale = useReaderLocale(),
     feed = useFeedLabel();
@@ -264,6 +271,7 @@ export function Today({ initial, today, briefStatus }: { initial: TodayPage; tod
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<TodayPage | null>(null);
   const [brief, setBrief] = useState<Brief>(null);
+  const [checked, setChecked] = useState("");
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     function update() {
@@ -274,10 +282,16 @@ export function Today({ initial, today, briefStatus }: { initial: TodayPage; tod
   }, []);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [back, setBack] = useState<{ anchor: string; page: TodayPage; filters: Record<string, string> } | null>(null);
+  const [back, setBack] = useState<{
+    anchor: ReturnType<typeof readingAnchor>;
+    expanded: string[];
+    brief: Brief;
+    page: TodayPage;
+    filters: Record<string, string>;
+  } | null>(null);
   const controller = useRef<AbortController | null>(null);
   const since = useRef(initial.since);
-  const first = useRef(initial.firstVisit);
+
   const overrides = useRef(new Map<string, Partial<Item>>());
   const version = page.version;
   const marked = useRef(new Set<string>());
@@ -303,8 +317,15 @@ export function Today({ initial, today, briefStatus }: { initial: TodayPage; tod
     const c = new AbortController();
     fetch("/api/today?brief=1&version=" + version, { signal: c.signal })
       .then((r) => r.json())
-      .then(setBrief)
-      .catch(() => {});
+      .then((result: Brief) => {
+        if (c.signal.aborted || result?.brief.digestRunId !== version || result.brief.generationKind !== "ai") return;
+        restore.current = readingAnchor();
+        setBrief(result);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!c.signal.aborted) setChecked(version);
+      });
     return () => c.abort();
   }, [version, briefStatus, revision]);
   useEffect(() => {
@@ -319,22 +340,13 @@ export function Today({ initial, today, briefStatus }: { initial: TodayPage; tod
       })
       .then((fresh: TodayPage) => {
         if (c.signal.aborted) return;
-        if (
-          window.scrollY > 100 ||
-          document.querySelector("article [aria-expanded=true]") ||
-          Object.keys(filters).length
-        )
-          setPending(fresh);
-        else {
-          setPage(fresh);
-          setPending(null);
-        }
+        setPending(fresh);
       })
       .catch(() => {
         if (!c.signal.aborted) setError(true);
       });
     return () => c.abort();
-  }, [initial.version, version, filters, pending?.version]);
+  }, [initial.version, version, pending?.version]);
   async function load(next: Record<string, string>, append = false) {
     controller.current?.abort();
     const c = new AbortController();
@@ -351,24 +363,37 @@ export function Today({ initial, today, briefStatus }: { initial: TodayPage; tod
       if (c.signal.aborted) return;
       setPage(append ? { ...page, cursor: update.cursor, items: [...page.items, ...update.items] } : update);
       setFilters(next);
+      if (!append) {
+        setExpanded([]);
+        requestAnimationFrame(() => {
+          if (update.featured) window.scrollTo(0, 0);
+          else filterBar.current?.scrollIntoView();
+        });
+      }
     } catch {
       if (!c.signal.aborted) setError(true);
     } finally {
       if (!c.signal.aborted) setBusy(false);
     }
   }
-  const render = (i: Item, featured = false) => (
+  const render = (i: Item) => (
     <Story
       key={i.news_item_id + i.digest_run_id}
-      featured={featured}
+      showChange={!page.firstVisit}
+      open={expanded.includes(i.news_item_id)}
+      onToggle={() =>
+        setExpanded((ids) =>
+          ids.includes(i.news_item_id) ? ids.filter((id) => id !== i.news_item_id) : [...ids, i.news_item_id],
+        )
+      }
       highlight={
-        brief?.brief.generationKind === "ai" && brief.brief.digestRunId === i.digest_run_id && i.sourceCount === 1
+        brief?.brief.digestRunId === version
           ? brief.brief.highlights.find(
               (h) =>
+                h.publicationId === i.digest_run_id &&
                 h.newsItemId === i.news_item_id &&
                 h.source === i.source &&
                 h.title === i.title &&
-                h.sourceUrl &&
                 h.whatHappened !== i.title,
             )
           : undefined
@@ -396,13 +421,14 @@ export function Today({ initial, today, briefStatus }: { initial: TodayPage; tod
       {count ? " " + (page.counts[value] ?? 0) : ""}
     </button>
   );
-  const coverage = brief
-    ? new Set([
-        ...brief.brief.highlights.map((h) => h.newsItemId),
-        ...brief.brief.sections.flatMap((s) => s.paragraphs.flatMap((p) => p.references.map((r) => r.newsItemId))),
-        ...brief.brief.watchlist.flatMap((w) => w.references.map((r) => r.newsItemId)),
-      ]).size
-    : 0;
+  const extra: [string, string, string, boolean?][] = [
+    ["tag", "poland", l("Polska", "Poland")],
+    ["tag", "eu", l("UE", "EU")],
+    ["tag", "politics", l("Polityka", "Politics")],
+    ...READER_FEEDS.slice(1).map((f): [string, string, string] => ["feed", f.id, feed(f.id)]),
+    ["sort", "latest", l("Najnowsze", "Latest"), false],
+    ["sort", "top", l("Najważniejsze", "Most important"), false],
+  ];
   const date = new Intl.DateTimeFormat(localeTag(locale), {
     day: "numeric",
     month: "long",
@@ -410,36 +436,40 @@ export function Today({ initial, today, briefStatus }: { initial: TodayPage; tod
   }).format(new Date(page.date + "T12:00Z"));
   return (
     <>
-      <header className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold">
-            {page.date === today ? l("Dzisiaj · ", "Today · ") : ""}
-            {date}
-          </h1>
-          <p className="text-xs text-muted-foreground">
-            {l("Ostatnia publikacja", "Last published")} {time(page.until)} · {page.dayTotal} {l("wydarzeń", "stories")}
-          </p>
-        </div>
-        <TodaySources />
-      </header>
+      <DigestRunPanel
+        {...panel}
+        key={panel.initialRun?.id + ":" + panel.initialRun?.status + ":" + briefStatus}
+        failures={page.failures}
+        heading={
+          <>
+            <h1 className="text-lg font-semibold md:text-xl">
+              {page.date === today ? l("Dzisiaj · ", "Today · ") : ""}
+              {date}
+            </h1>
+            <p className="text-xs text-muted-foreground">
+              {l("Wydanie", "Edition")} {time(page.until)} · {l("Wydarzenia", "Stories")} {page.dayTotal}
+            </p>
+          </>
+        }
+      />
       {pending && (
         <button
           className="sticky top-16 z-10 rounded-full bg-primary px-4 py-2 text-primary-foreground"
-          onClick={async () => {
-            const anchor = Array.from(document.querySelectorAll("article[id^=story-]")).find(
-              (e) => e.getBoundingClientRect().bottom > 100,
-            )?.id;
+          onClick={() => {
+            const anchor = readingAnchor();
             controller.current?.abort();
             setBusy(false);
-            setBack({ anchor: anchor ?? "", page, filters });
+            setBack({ anchor, page, filters, expanded, brief });
+            setExpanded([]);
+            setBrief(null);
+            setMoreFilters(false);
             setFilters({});
             setPending(null);
             setPage(pending);
             window.scrollTo(0, 0);
           }}
         >
-          {l("Pokaż", "Show")} {pending.counts.new} {l("nowych i", "new and")} {pending.counts.updated}{" "}
-          {l("zmian", "updates")}
+          {l("Pokaż nowe", "Show new edition")} · {time(pending.until)}
         </button>
       )}
       {back && (
@@ -452,52 +482,71 @@ export function Today({ initial, today, briefStatus }: { initial: TodayPage; tod
             setFilters(back.filters);
             setPending(page);
             setBack(null);
-            requestAnimationFrame(() => document.getElementById(back.anchor)?.scrollIntoView());
+            setExpanded(back.expanded);
+            setBrief(back.brief);
+            restore.current = back.anchor;
           }}
         >
           {l("Wróć do lektury", "Return to story")}
         </button>
       )}
-      {page.featured && (
-        <section className="mt-5">
-          <h2 className="text-sm font-bold uppercase tracking-wider">{l("Najważniejsze", "Top stories")}</h2>
-          {page.items.slice(0, 3).map((i) => render(i, true))}
-        </section>
+      {page.featured && page.dayTotal > 0 && (
+        <>
+          <section className="mt-5">
+            <h2 className="text-sm font-bold uppercase tracking-wider">{l("Najważniejsze", "Top stories")}</h2>
+            {page.items.slice(0, 3).map(render)}
+          </section>
+          {brief?.brief.digestRunId === version ? (
+            <TodayBrief {...brief} total={page.dayTotal} />
+          ) : (
+            <p role="status" className="my-4 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
+              {checked !== version ||
+              (panel.initialRun?.id === version && ["running", "queued"].includes(panel.initialRun.status))
+                ? l("Podsumowanie w przygotowaniu.", "Preparing summary.")
+                : l("Brak podsumowania tego wydania.", "No summary for this edition.")}
+            </p>
+          )}
+        </>
       )}
-      <div className="my-4 flex flex-wrap items-center gap-2">
-        <span className="w-full text-sm text-muted-foreground">
-          {first.current
-            ? l("Pierwszy przegląd dnia", "First visit today")
-            : l("Od ostatniej wizyty", "Since last visit")}
-        </span>
-        {option("change", "new", l("Nowe", "New"))}
-        {option("change", "updated", l("Aktualizacje", "Updates"))}
-        <button className={chip} aria-pressed={!Object.keys(filters).length} onClick={() => load({})}>
-          {l("Cały dzień", "Full day")} {page.dayTotal}
-        </button>
-      </div>
-      {page.featured && brief?.brief.digestRunId === version && (
-        <details className="my-5 rounded-xl border p-3">
-          <summary className="cursor-pointer font-medium">
-            {brief.brief.scope === "day"
-              ? l("Podsumowanie dnia", "Daily summary") + " " + coverage + "/" + page.dayTotal
-              : l("Podsumowanie ostatniego pobrania", "Latest briefing")}{" "}
-            · {time(page.until)} · {brief.brief.readingTimeMinutes} min
-            <span className="mt-1 line-clamp-2 text-sm font-normal text-muted-foreground">{brief.brief.summary}</span>
-          </summary>
-          <DigestBriefCard {...brief} />
-        </details>
-      )}
-      <h2 className="mb-3 text-lg font-semibold">{l("Wszystkie wydarzenia", "All stories")}</h2>
-      <div className="flex flex-wrap gap-2">
-        {option("tag", "poland", l("Polska", "Poland"))}
-        {option("tag", "eu", l("UE", "EU"))}
-        {option("tag", "politics", l("Polityka", "Politics"))}
-        {READER_FEEDS.slice(1).map((f) => option("feed", f.id, feed(f.id)))}
-      </div>
-      <div className="my-3 flex flex-wrap gap-2">
-        {option("sort", "latest", l("Najnowsze", "Latest"), false)}
-        {option("sort", "top", l("Najważniejsze", "Most important"), false)}
+      <div ref={filterBar} className="mt-4 scroll-mt-20">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {!page.featured ? (
+            <h2 className="font-semibold">
+              {l("Wyniki", "Results")} · {page.total}
+            </h2>
+          ) : (
+            page.total > 3 && <h2 className="font-semibold">{l("Pozostałe wydarzenia", "Other stories")}</h2>
+          )}
+          <button
+            className="ml-auto flex items-center gap-2 py-2 text-sm text-primary"
+            aria-expanded={moreFilters}
+            onClick={() => setMoreFilters(!moreFilters)}
+          >
+            <SlidersHorizontal size={16} />
+            {l("Filtry", "Filters")}
+          </button>
+        </div>
+        <div className="my-2 flex flex-wrap items-center gap-1 [&_button]:px-2 [&_button]:text-xs">
+          <button
+            className={chip}
+            aria-pressed={page.featured}
+            onClick={() => {
+              setMoreFilters(false);
+              void load({});
+            }}
+          >
+            {l("Cały dzień", "Full day")} {page.dayTotal}
+          </button>
+          {!page.firstVisit && (
+            <>
+              {option("change", "new", l("Nowe", "New"))}
+              {option("change", "updated", l("Aktualizacje", "Updates"))}
+            </>
+          )}
+          {!moreFilters && extra.filter(([key, value]) => filters[key] === value).map((args) => option(...args))}
+        </div>
+        {moreFilters && <div className="my-3 flex flex-wrap gap-2">{extra.map((args) => option(...args))}</div>}
+        {!page.total && <p className="py-4">{l("Brak wyników.", "No results.")}</p>}
       </div>
       <section aria-busy={busy}>{page.items.slice(page.featured ? 3 : 0).map((i) => render(i))}</section>
       <p role="status" className="py-3 text-sm text-muted-foreground">
@@ -508,14 +557,6 @@ export function Today({ initial, today, briefStatus }: { initial: TodayPage; tod
         <button className={chip} disabled={busy} onClick={() => load(filters, true)}>
           {l("Pokaż więcej", "Load more")}
         </button>
-      )}
-      {page.failures.length > 0 && (
-        <details className="my-4 text-sm">
-          <summary className="cursor-pointer">
-            {l("Niedostępne źródła", "Unavailable sources")} ({page.failures.length})
-          </summary>
-          {page.failures.join(", ")}
-        </details>
       )}
       <footer className="mt-6 flex justify-between text-sm underline">
         {page.previous && (
