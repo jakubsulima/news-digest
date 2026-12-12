@@ -110,6 +110,41 @@ describe("Recommendation Policy v2", () => {
       .toContain("category_limit");
   });
 
+  it("appends confirmations without taking slots from new stories or bypassing a disabled category", () => {
+    const input = {
+      candidates: [
+        candidate("confirmation", {
+          confirmationOnly: true,
+          objectiveScore: 99,
+          dedupeProfile: buildDedupeProfile({
+            id: "confirmation",
+            title: "European Commission confirms electricity market reform",
+          }),
+        }),
+        candidate("new", {
+          dedupeProfile: buildDedupeProfile({ id: "new", title: "Polish court rules on media ownership dispute" }),
+        }),
+        candidate("spill", {
+          objectiveScore: 55,
+          dedupeProfile: buildDedupeProfile({
+            id: "spill",
+            title: "Chip industry expands production facilities in Taiwan",
+          }),
+        }),
+        candidate("blocked", { feed: "security", confirmationOnly: true }),
+      ],
+      feedTargets: { ai: 1, business: 1, geopolitics: 0, security: 0, software: 0 },
+      maxStoriesPerSource: 1,
+      publishTopN: 2,
+    };
+    expect(selectDigestRecommendations(input).orderedSelectedIds).toEqual(["new", "confirmation"]);
+    expect(selectDigestRecommendations({ ...input, redistribute: true }).orderedSelectedIds).toEqual([
+      "new",
+      "spill",
+      "confirmation",
+    ]);
+  });
+
   it("records every hard eligibility failure", () => {
     expect(hardEligibilityReasons({
       ageHours: 80,

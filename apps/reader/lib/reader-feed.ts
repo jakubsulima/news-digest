@@ -1,7 +1,7 @@
 import "server-only";
 
 import { READER_FEEDS, type ReaderFeedId } from "./feed-categories";
-import { getReaderNewsItems } from "./news";
+import { getReaderNewsItems,hydrateReaderPage } from "./news";
 import { getReaderDigestSettings } from "./digest-settings";
 import { buildFeedbackProfile, getFeedbackProfileForUser } from "./reader-feedback";
 import {
@@ -67,7 +67,7 @@ export function encodeFeedCursor(itemId: string) {
 export async function getReaderFeedPage(userId: string, request: ReaderFeedRequest) {
   const rankingSnapshot = resolveRankingSnapshot(request);
   const [items, settings, storedPreviousVisitAt] = await Promise.all([
-    getReaderNewsItems(userId),
+    getReaderNewsItems(userId,request,decodeFeedCursor(request.cursor)),
     getReaderDigestSettings(userId),
     getReaderLastVisit(userId),
   ]);
@@ -96,19 +96,22 @@ export async function getReaderFeedPage(userId: string, request: ReaderFeedReque
     previousVisitAt,
     view: request.view,
   });
+  const cursorId = decodeFeedCursor(request.cursor);
+  const anchor=cursorId?items.find(item=>item.id===cursorId):null;
   const ranked = rankReaderItems(
-    periodItems,
+    anchor&&!periodItems.includes(anchor)?[...periodItems,anchor]:periodItems,
     profile,
     request.sort,
     previousVisitAt,
     Date.parse(rankingSnapshot.rankedAt),
     effectiveRecommendationPolicyMode,
   );
-  const cursorId = decodeFeedCursor(request.cursor);
   const cursorIndex = cursorId ? ranked.findIndex((item) => item.id === cursorId) : -1;
   const offset = cursorIndex >= 0 ? cursorIndex + 1 : 0;
-  const limit = Math.max(5, Math.min(100, request.limit ?? settings.publishTopN));
-  const pageItems = ranked.slice(offset, offset + limit);
+  const limit = Math.max(5, Math.min(100, request.limit ?? 20));
+  const slice=ranked.slice(offset,offset+limit);
+  const hydrated=await hydrateReaderPage(userId,slice);
+  const pageItems=slice.map((item,i)=>({...item,...hydrated[i]}));
   const hasMore = offset + pageItems.length < ranked.length;
 
   const feedCounts = Object.fromEntries(
@@ -134,7 +137,7 @@ export async function getReaderFeedPage(userId: string, request: ReaderFeedReque
 
   return {
     feedCounts,
-    grouped: groupReaderItems(pageItems),
+    grouped: request.sort==="latest" ? {top:pageItems,more:[],actionable:[],worthKnowing:[]} : groupReaderItems(pageItems),
     latestDigestDate,
     nextCursor: hasMore && pageItems.length ? encodeFeedCursor(pageItems.at(-1)!.id) : null,
     policyVersion: effectiveRecommendationPolicyMode === "v2"
@@ -149,7 +152,7 @@ export async function getReaderFeedPage(userId: string, request: ReaderFeedReque
       sort: request.sort,
       view: request.view,
     },
-    totalCount: ranked.length,
+    totalCount: periodItems.length,
     viewCounts,
   };
 }

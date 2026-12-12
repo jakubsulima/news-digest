@@ -10,13 +10,13 @@ jobs:
   reader:
     runs-on: ubuntu-latest
     env:
-      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-anon-key
       SUPABASE_SERVICE_ROLE_KEY: ci-service-role-key
       ALLOWED_READER_EMAILS: ci@example.com
       INGEST_SECRET: ci-ingest-secret
       CRON_SECRET: ci-cron-secret
-      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -35,8 +35,20 @@ jobs:
       - name: Audit production dependencies
         run: pnpm audit --prod
 
+      - name: Test reader
+        run: pnpm test:reader
+
       - name: Typecheck reader
         run: pnpm typecheck
 
       - name: Build reader
         run: pnpm build
+
+      - name: Test Today with fixture API and Chromium
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm --dir apps/reader start -H 127.0.0.1 -p 3000 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -sS http://127.0.0.1:3000/login >/dev/null
+          node infra/tests/today.cjs

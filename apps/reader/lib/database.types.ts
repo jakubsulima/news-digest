@@ -9,6 +9,23 @@ export type Json =
 export type Database = {
   public: {
     Tables: {
+      digest_card_jobs:{
+        Row:{key:string;story_cluster_id:string;material:Json;issued:string;attempts:number;token:string|null;expires_at:string|null;state:string;result:Json;cost_usd:number};
+        Insert:never;
+        Update:{state?:string;result?:Json;cost_usd?:number;token?:string|null};
+        Relationships:[];
+      };
+      digest_card_budget:{Row:{day:string;reserved:number};Insert:never;Update:never;Relationships:[]};
+      digest_publications: {
+        Row: {
+          digest_run_id: string; report_date: string; story_cluster_id: string; news_item_id: string;
+          position: number; published_at: string; article_date: string | null; category: string;
+          score: number; content_hash: string; card: Json; brief_input: Json; translation_key:string|null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       allowed_reader_emails: {
         Row: {
           email: string;
@@ -207,6 +224,7 @@ export type Database = {
           confidence: number;
           score_components: Json;
           reasons: Json;
+          frozen_source: Json;
           dismissed_at: string | null;
           created_at: string;
         };
@@ -224,6 +242,7 @@ export type Database = {
           confidence: number;
           score_components?: Json;
           reasons?: Json;
+          frozen_source?: Json;
           dismissed_at?: string | null;
           created_at?: string;
         };
@@ -241,6 +260,7 @@ export type Database = {
           confidence?: number;
           score_components?: Json;
           reasons?: Json;
+          frozen_source?: Json;
           dismissed_at?: string | null;
           created_at?: string;
         };
@@ -576,6 +596,7 @@ export type Database = {
           language: string;
           validation_status: "unverified" | "valid" | "invalid" | "blocked";
           last_validated_at: string | null;
+          suggestions_muted: boolean;
           validation_diagnostics: Json;
           created_at: string;
           updated_at: string;
@@ -594,6 +615,7 @@ export type Database = {
           language?: string;
           validation_status?: "unverified" | "valid" | "invalid" | "blocked";
           last_validated_at?: string | null;
+          suggestions_muted?: boolean;
           validation_diagnostics?: Json;
           created_at?: string;
           updated_at?: string;
@@ -612,6 +634,7 @@ export type Database = {
           language?: string;
           validation_status?: "unverified" | "valid" | "invalid" | "blocked";
           last_validated_at?: string | null;
+          suggestions_muted?: boolean;
           validation_diagnostics?: Json;
           created_at?: string;
           updated_at?: string;
@@ -798,18 +821,21 @@ export type Database = {
       reader_profiles: {
         Row: {
           user_id: string;
+          last_today_at: string | null;
           last_feed_visited_at: string | null;
           created_at: string;
           updated_at: string;
         };
         Insert: {
           user_id: string;
+          last_today_at?: string | null;
           last_feed_visited_at?: string | null;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
           user_id?: string;
+          last_today_at?: string | null;
           last_feed_visited_at?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -1235,7 +1261,17 @@ export type Database = {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      today_headings: { Args: { p_date: string; p_until: string }; Returns: Json };
+      vote_on_story: { Args: { p_user:string;p_item:string;p_reason:string;p_sentiment:string|null;p_source:string|null;p_version:string|null };Returns:boolean };
+      update_source_counts:{Args:{p_run:string;p_counts:Json};Returns:undefined};
+      claim_card_job:{Args:{p_limit:number};Returns:Json};
+      mark_today: { Args: { p_user: string; p_run: string }; Returns: undefined };
+      commit_reader_publication: { Args: {
+        p_run: string; p_stage: string; p_token: string | null; p_attempt: number;
+        p_rows: Json; p_job: Json; p_summary: Json; p_metrics: Json;
+      }; Returns: boolean };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

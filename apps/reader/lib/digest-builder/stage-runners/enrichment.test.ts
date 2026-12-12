@@ -39,6 +39,16 @@ describe("article enrichment outbound safety", () => {
     expect("error" in result ? result.error : "").toMatch(/2 MB limit/i);
   });
 
+  it("does not use a long feed copy when the publisher marks an article paid", async () => {
+    const input=article("https://example.test/paid");
+    input.raw_summary="Public news story with a long excerpt. ".repeat(120);
+    const result=await fetchArticleEnrichment(input,{
+      fetchImpl:async()=>new Response('<script type="application/ld+json">{"isAccessibleForFree":false}</script><article>Preview</article>'),
+      lookup:publicLookup,
+    });
+    expect(result).toMatchObject({analysis:{reason:"access_wall_detected"},text:""});
+  });
+
   it("preserves enrichment for a bounded public article", async () => {
     const result = await fetchArticleEnrichment(article("https://example.test/story"), {
       fetchImpl: async () => new Response(

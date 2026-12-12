@@ -7,10 +7,10 @@ import type { BriefInputV2 } from "./digest-brief-job";
 import { readingTimeMinutesForDigestBrief, wordCount } from "./digest-brief-text";
 import { validateBriefGrounding } from "./brief-grounding-validation";
 
-const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
+export const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const MAX_OUTPUT_TOKENS = 7_000;
-const LUNA_PRICE_INPUT_PER_MILLION = 0.10;
-const LUNA_PRICE_OUTPUT_PER_MILLION = 0.50;
+export const LUNA_PRICE_INPUT_PER_MILLION = 0.10;
+export const LUNA_PRICE_OUTPUT_PER_MILLION = 0.50;
 
 const text = z.string().trim().min(1);
 const rawBriefSchema = z.object({
@@ -46,7 +46,7 @@ const responseSchema = {
   },
 };
 
-type OpenAIResponse = {
+export type OpenAIResponse = {
   status?: string;
   incomplete_details?: { reason?: string };
   output?: Array<{ type?: string; content?: Array<{ type?: string; text?: string; refusal?: string }> }>;

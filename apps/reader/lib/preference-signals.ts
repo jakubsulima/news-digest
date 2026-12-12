@@ -40,10 +40,11 @@ export function explicitPreferenceSignalForItem(
   item: SignalItem,
   reason: FeedbackReason,
   sentiment: FeedbackSentiment,
+  sourceId?: string,
 ) {
   if (!item.story_cluster_id) return null;
   const canonicalVariant = Array.isArray(item.source_variants)
-    ? item.source_variants.map(jsonRecord).find((variant) => typeof variant.readerSourceId === "string")
+    ? item.source_variants.map(jsonRecord).find((variant) => sourceId ? variant.readerSourceId === sourceId : variant.name === item.source)
     : undefined;
   const readerSourceId = typeof canonicalVariant?.readerSourceId === "string"
     ? canonicalVariant.readerSourceId
@@ -54,7 +55,7 @@ export function explicitPreferenceSignalForItem(
     : dimension === "entity"
       ? stringList(item.entity_tags)[0]
       : dimension === "source"
-        ? item.source
+        ? readerSourceId
         : item.story_cluster_id;
   if (!target) return null;
 
@@ -69,43 +70,6 @@ export function explicitPreferenceSignalForItem(
     target: target.trim(),
     weight: 1,
   };
-}
-
-export async function setExplicitPreferenceSignal(
-  userId: string,
-  newsItemId: string,
-  sentiment: FeedbackSentiment | null,
-  reason: FeedbackReason,
-) {
-  const supabase = createSupabaseAdminClient();
-  const { data: item, error: itemError } = await supabase
-    .from("news_items")
-    .select("id, story_cluster_id, category, source, source_variants, topic_tags, entity_tags")
-    .eq("id", newsItemId)
-    .maybeSingle();
-  if (itemError) throw itemError;
-  if (!item) return;
-  const signal = explicitPreferenceSignalForItem(item, reason, sentiment || "less");
-  if (!signal) return;
-
-  if (!sentiment) {
-    const { error } = await supabase
-      .from("reader_preference_signals")
-      .delete()
-      .eq("user_id", userId)
-      .eq("story_cluster_id", signal.story_cluster_id)
-      .eq("dimension", signal.dimension)
-      .eq("target", signal.target)
-      .eq("origin", "explicit");
-    if (error && !isPreferenceSignalSchemaError(error)) throw error;
-    return;
-  }
-
-  const { error } = await supabase.from("reader_preference_signals").upsert(
-    { ...signal, user_id: userId },
-    { onConflict: "user_id,story_cluster_id,dimension,target,origin" },
-  );
-  if (error && !isPreferenceSignalSchemaError(error)) throw error;
 }
 
 function behavioralWeight(eventType: string) {
@@ -158,7 +122,7 @@ export async function recordBehavioralPreferenceSignals(userId: string, events: 
       reader_source_id: readerSourceId,
       sentiment: "more",
       story_cluster_id: storyClusterId,
-      target: isSource ? cluster.source : stringList(cluster.topic_tags)[0] || cluster.category,
+      target: isSource ? readerSourceId ?? cluster.source : stringList(cluster.topic_tags)[0] || cluster.category,
       user_id: userId,
       weight: strength.weight,
     });
@@ -174,7 +138,7 @@ export async function getPreferenceSignalBasis(userId: string): Promise<Feedback
   const supabase = createSupabaseAdminClient();
   const { data: signals, error } = await supabase
     .from("reader_preference_signals")
-    .select("story_cluster_id, dimension, target, sentiment, origin, weight, confidence, updated_at")
+    .select("story_cluster_id, reader_source_id, dimension, target, sentiment, origin, weight, confidence, updated_at")
     .eq("user_id", userId)
     .order("updated_at", { ascending: false })
     .limit(1_000);
@@ -210,6 +174,7 @@ export async function getPreferenceSignalBasis(userId: string): Promise<Feedback
       reason: signal.dimension === "repetition" ? "repetitive" : signal.dimension,
       sentiment: signal.sentiment,
       source: signal.dimension === "source" ? signal.target : cluster.source,
+      readerSourceId:signal.reader_source_id,
       storyClusterId: cluster.id,
       summary: signal.dimension === "entity" ? signal.target : cluster.latest_summary,
       title: signal.dimension === "topic" ? signal.target : cluster.canonical_title,

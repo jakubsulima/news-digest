@@ -61,7 +61,7 @@ export async function confirmReaderSourceFromRepository(rawInput: {
     name: input.name,
     normalized_feed_url: proposal.feedUrl,
     priority: 3,
-    selection_mode: "auto",
+    selection_mode: "blocked",
     validation_diagnostics: proposal.diagnostics,
     validation_status: "valid",
   };

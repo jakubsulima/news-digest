@@ -4,6 +4,7 @@ import { fallbackDigestBrief } from "./ai-summary";
 import { DIGEST_BRIEF_PROMPT_VERSION, materializeBrief } from "./digest-brief-job";
 import type { Json } from "./database.types";
 import { readingTimeMinutesForDigestBrief } from "./digest-brief-text";
+import { getReaderNewsItemInteractions, type NewsItemInteractions } from "./news";
 import { createSupabaseAdminClient } from "./supabase";
 import type { EvidenceStatus } from "./evidence";
 import type { ReaderLocale } from "./reader-locale";
@@ -54,6 +55,7 @@ export type DigestBriefWatchItem = {
 };
 
 export type DigestBrief = {
+  scope?: "day"|"latest";
   generationKind?: "ai" | "fallback" | "legacy";
   generationReason?: string | null;
   createdAt?: string | null;
@@ -224,11 +226,15 @@ export function fallbackDigestBriefFromNews(items: DigestBriefFallbackArticle[])
   };
 }
 
-export async function getLatestDigestBrief(): Promise<DigestBrief | null> {
+export async function getLatestDigestBrief(userId: string, version?: string): Promise<{
+  brief: DigestBrief;
+  interactionsByNewsItemId: Record<string, NewsItemInteractions>;
+} | null> {
   const supabase = createSupabaseAdminClient();
-  const { data, error } = await supabase
+  const query = supabase
     .from("digest_summaries")
     .select("generation_kind, generation_reason, created_at, digest_run_id, coverage_note, digest_date, highlights, reading_time_minutes, sections, summary, watchlist")
+  const { data, error } = await (version ? query.eq("digest_run_id",version).eq("generation_kind","ai") : query)
     .order("digest_date", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(1)
@@ -244,6 +250,8 @@ export async function getLatestDigestBrief(): Promise<DigestBrief | null> {
 
   if (!data) return null;
 
+  const stage=version?await supabase.from("pipeline_stage_runs").select("metrics").eq("digest_run_id",version).eq("stage_name","reader_publication").maybeSingle():null;
+  const scope=(stage?.data?.metrics as {briefScope?:string}|null)?.briefScope==="day"?"day":"latest";
   const sections = parseSections(data.sections);
   const watchlist = parseWatchlist(data.watchlist);
   const highlights = parseHighlights(data.highlights);
@@ -255,23 +263,28 @@ export async function getLatestDigestBrief(): Promise<DigestBrief | null> {
     ...watchlist.flatMap((item) => item.references.map((reference) => reference.newsItemId)),
   ]));
   const sourceUrlByNewsItemId = new Map<string, string>();
+  let interactionsByNewsItemId: Record<string, NewsItemInteractions> = {};
 
   if (newsItemIds.length) {
-    const { data: sourceRows, error: sourceError } = await supabase
-      .from("news_items")
-      .select("id, source_url")
-      .in("id", newsItemIds);
-
-    if (sourceError) throw sourceError;
-
-    for (const row of sourceRows) {
-      sourceUrlByNewsItemId.set(row.id, row.source_url);
-    }
+    const result = version
+      ? await supabase.from("digest_publications").select("news_item_id,story_cluster_id,card").eq("digest_run_id",version).in("news_item_id",newsItemIds)
+      : await supabase.from("news_items").select("id,source_url,story_cluster_id").in("id",newsItemIds);
+    if (result.error) throw result.error;
+    const sourceRows=result.data.map(row=>{
+      if ("id" in row) {
+        sourceUrlByNewsItemId.set(row.id,row.source_url);
+        return row;
+      }
+      const url=(row.card as {source_url?:string}).source_url;
+      if(url) sourceUrlByNewsItemId.set(row.news_item_id,url);
+      return {id:row.news_item_id,story_cluster_id:row.story_cluster_id};
+    });
+    interactionsByNewsItemId = await getReaderNewsItemInteractions(userId, sourceRows);
   }
 
   const withSourceUrl = <T extends { newsItemId: string; sourceUrl: string | null }>(item: T): T => ({
     ...item,
-    sourceUrl: sourceUrlByNewsItemId.get(item.newsItemId) ?? item.sourceUrl,
+    sourceUrl: item.sourceUrl ?? sourceUrlByNewsItemId.get(item.newsItemId) ?? null,
   });
   const linkedSections = sections.map((section) => ({
     ...section,
@@ -290,17 +303,20 @@ export async function getLatestDigestBrief(): Promise<DigestBrief | null> {
     .map(({ newsItemId, source, sourceUrl, title, whatHappened }) => ({ newsItemId, source, sourceUrl, title, whatHappened }));
 
   return {
-    coverageNote,
-    digestDate: data.digest_date,
-    generationKind: data.generation_kind,
-    generationReason: data.generation_reason,
-    createdAt: data.created_at,
-    digestRunId: data.digest_run_id,
-    highlights: linkedHighlights,
-    readingTimeMinutes: readingTimeMinutesForDigestBrief({ coverageNote, sections: linkedSections, summary, watchlist: linkedWatchlist }),
-    sections: linkedSections,
-    summary,
-    summaryReferences,
-    watchlist: linkedWatchlist,
+    brief: {
+      scope,coverageNote,
+      digestDate: data.digest_date,
+      generationKind: data.generation_kind,
+      generationReason: data.generation_reason,
+      createdAt: data.created_at,
+      digestRunId: data.digest_run_id,
+      highlights: linkedHighlights,
+      readingTimeMinutes: readingTimeMinutesForDigestBrief({ coverageNote, sections: linkedSections, summary, watchlist: linkedWatchlist }),
+      sections: linkedSections,
+      summary,
+      summaryReferences,
+      watchlist: linkedWatchlist,
+    },
+    interactionsByNewsItemId,
   };
 }

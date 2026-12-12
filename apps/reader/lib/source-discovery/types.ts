@@ -33,4 +33,5 @@ export type SourceDiscoveryProposal = {
   language: string;
   name: string;
   sampleItemCount: number;
+  headlines?: string[];
 };

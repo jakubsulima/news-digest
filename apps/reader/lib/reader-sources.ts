@@ -227,7 +227,7 @@ export async function getReaderSources(): Promise<ReaderSource[]> {
     throw error;
   }
 
-  return data?.length ? data.map(rowToSource) : fallbackSources();
+  return data.map(rowToSource);
 }
 
 export async function getReaderSourcesForRun(): Promise<ReaderSource[]> {
@@ -247,7 +247,7 @@ export async function getReaderSourcesForRun(): Promise<ReaderSource[]> {
     throw error;
   }
 
-  return data?.length ? data.map(rowToSource) : enabledFallbackSources();
+  return data.map(rowToSource).filter(source=>source.selectionMode!=="blocked");
 }
 
 export function readerSourceFromFormData(formData: FormData): ReaderSourceInput {

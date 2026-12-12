@@ -89,6 +89,7 @@ function withRanking(
   const preference = feedbackScoreAdjustment(profile, {
     category: item.category,
     source: item.source,
+    readerSourceId:item.sourceVariants.find(v=>v.url===item.sourceUrl)?.readerSourceId??(item.scoreComponents.readerSourceId as string|undefined),
     storyClusterId: item.storyClusterId,
     text: `${item.title} ${item.summary} ${item.topicTags.join(" ")} ${item.entityTags.join(" ")}`,
   });
@@ -167,7 +168,8 @@ export function rankReaderItems(
         freshness: Number(item.rankingScoreComponents.freshness || 0),
         id: item.id,
         preferenceAdjustment: Number(item.rankingScoreComponents.preference || 0),
-        selectedAt: item.lastSelectedAt || item.publishedAt,
+        selectedAt: item.publishedAt || item.firstSelectedAt,
+        firstSelectedAt:item.firstSelectedAt,
         sourceCount: item.sourceCount,
         update: Number(item.rankingScoreComponents.update || 0),
       })),
@@ -191,13 +193,14 @@ export function rankReaderItems(
   if (sort === "latest") {
     ordered = ranked.sort(
       (left, right) =>
-        timestamp(right.lastSelectedAt || right.publishedAt) - timestamp(left.lastSelectedAt || left.publishedAt) ||
+        timestamp(right.publishedAt || right.firstSelectedAt) - timestamp(left.publishedAt || left.firstSelectedAt) ||
+        timestamp(right.firstSelectedAt)-timestamp(left.firstSelectedAt) ||
         left.id.localeCompare(right.id),
     ).map((item) => ({
       ...item,
       rankScore: null,
-      rankingReasons: ["Most recently selected"],
-      rankingScoreComponents: { selectedAt: item.lastSelectedAt || item.publishedAt || "" },
+      rankingReasons: ["Latest publication"],
+      rankingScoreComponents: { selectedAt: item.publishedAt || item.firstSelectedAt || "" },
     }));
   } else if (sort === "top") {
     ordered = ranked.sort(

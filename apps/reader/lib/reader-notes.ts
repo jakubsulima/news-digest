@@ -308,13 +308,15 @@ export async function getReaderNotes(userId: string, filters: ReaderNoteFilters 
   } satisfies PaginatedReaderNotes;
 }
 
-export async function getReaderNoteCounts(userId: string) {
+export async function getReaderNoteCounts(userId: string, newsItemIds?: string[]) {
   const supabase = createSupabaseAdminClient();
-  const { data, error } = await supabase
+  const query = supabase
     .from("reader_notes")
     .select("news_item_id")
-    .eq("user_id", userId)
-    .not("news_item_id", "is", null);
+    .eq("user_id", userId);
+  const { data, error } = await (newsItemIds
+    ? query.in("news_item_id", newsItemIds)
+    : query.not("news_item_id", "is", null));
   if (error) throw error;
   const counts = new Map<string, number>();
   for (const row of data || []) {

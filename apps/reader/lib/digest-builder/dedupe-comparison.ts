@@ -1,4 +1,22 @@
+// Match a vote across languages only with an explicit legislative identifier,
+// the same chamber and an unambiguous reported outcome.
+export function legislativeVote(title: string) {
+  const text = title.toLowerCase();
+  const chamber = /\bsejm\b|polish (?:parliament|lower house)/.test(text)
+    ? "sejm"
+    : /parlament europejski|european parliament|\bmeps\b/.test(text)
+      ? "ep"
+      : null;
+  const refs = text.match(/\b\d{4}\/\d{4}\s*\(cod\)|(?:druk(?:u)?|bill)\s*(?:nr\.?|no\.?|#)?\s*\d{1,5}\b/g);
+  if (!chamber || refs?.length !== 1) return;
+  const adopted = /przyjął|przegłosował|uchwalił|passed|approved|adopted/.test(text);
+  const rejected = /odrzucił|rejected/.test(text);
+  if (adopted === rejected || /[?]|\b(?:nie|not|never|may|could)\b/.test(text)) return;
+  return { chamber, ref: refs[0].replace(/[^\d/]/g, ""), adopted };
+}
+
 export type DedupeProfile = {
+  vote?:ReturnType<typeof legislativeVote>;
   broadFeed: string;
   canonicalUrl: string;
   actionTokens: Set<string>;
@@ -73,6 +91,10 @@ export function duplicateDecision(left: DedupeProfile, right: DedupeProfile): Du
     return { duplicate: true, reason: "canonical_url", score: 1 };
   }
   if (!withinDuplicateWindow(left, right)) return { duplicate: false, reason: "outside_time_window", score: 0 };
+  if (left.vote && right.vote) {
+    const same=left.vote.ref===right.vote.ref && left.vote.chamber===right.vote.chamber && left.vote.adopted===right.vote.adopted;
+    return {duplicate:same,reason:same?"legislative_vote":"distinct_vote",score:same?1:0};
+  }
   const titleSimilarity = tokenJaccard(left.titleTokens, right.titleTokens);
   const textSimilarity = tokenJaccard(left.textTokens, right.textTokens);
   const titleOverlap = tokenContainment(left.titleTokens, right.titleTokens);
@@ -107,6 +129,7 @@ function sharedTokenCount(left: Set<string>, right: Set<string>) {
  */
 export function duplicateDecisionV3(left: DedupeProfile, right: DedupeProfile): DuplicateDecision {
   const v2 = duplicateDecision(left, right);
+  if (v2.reason==='distinct_vote')return v2;
   if (v2.duplicate) return { ...v2, reason: `v2:${v2.reason}` };
   if (!withinV3DuplicateWindow(left, right)) return { duplicate: false, reason: "outside_v3_time_window", score: 0 };
 

@@ -51,6 +51,13 @@ function item(id: string, overrides: Partial<NewsItemWithState> = {}): NewsItemW
 }
 
 describe("reader feed ranking", () => {
+  it.each(["v1","v2"] as const)("orders by article date then first appearance and ID in %s",mode=>{
+    const items=[item("b",{publishedAt:"2026-07-11T13:00:00Z"}),item("a",{publishedAt:"2026-07-11T13:00:00Z"}),
+      item("morning",{publishedAt:"2026-07-11T09:00:00Z"}),item("undated",{publishedAt:null})];
+    expect(rankReaderItems(items,buildFeedbackProfile([]),"latest",null,Date.now(),mode).map(r=>r.id))
+      .toEqual(["a","b","morning","undated"]);
+  });
+
   it("supports top, latest, and personalized ordering", () => {
     const items = [
       item("older-top", { category: "Business", editorialScore: 90, lastSelectedAt: "2026-07-10T08:00:00.000Z", source: "Top Source", summary: "Macro markets report", topicTags: ["markets"] }),

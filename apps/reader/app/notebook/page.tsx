@@ -1,3 +1,5 @@
+import { AppNavbar } from "@/components/app-navbar";
+import { createSupabaseServerClient } from "@/lib/supabase";
 import { Search } from "lucide-react";
 import Link from "next/link";
 
@@ -69,6 +71,7 @@ export default async function NotebookPage({ searchParams }: NotebookPageProps) 
 
   return (
     <>
+    <AppNavbar email={user.email??"Reader"} signOut={async()=>{"use server";await (await createSupabaseServerClient()).auth.signOut()}}/>
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-5 sm:px-6 sm:py-7">
       <PageHeader
         backHref={null}
@@ -109,7 +112,7 @@ export default async function NotebookPage({ searchParams }: NotebookPageProps) 
         </div>
       </section>
 
-      <NotebookNotes key={`${cursor || "start"}:${query}:${kind || "all"}:${status || "all"}`} initialNotes={notesPage.items} />
+      <NotebookNotes returnHref={notebookHref({cursor,kind,page,query,status})} filtered={!!(kind||query||rawStatus)} key={`${cursor || "start"}:${query}:${kind || "all"}:${status || "all"}`} initialNotes={notesPage.items} />
 
       {notesPage.totalCount > 0 ? (
         <nav className="flex items-center justify-between" aria-label={localize(locale, "Strony notatnika", "Notebook pages")}>

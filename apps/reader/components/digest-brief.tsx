@@ -10,36 +10,49 @@ import { NewsNoteAction } from "@/components/news-note-action";
 import { useLocalize, useReaderLocale } from "@/components/reader-locale-provider";
 import { buttonVariants } from "@/components/ui/button";
 import type { DigestBrief, DigestBriefSupport } from "@/lib/digest-brief";
-import type { FeedbackReason, FeedbackSentiment } from "@/lib/reader-feedback";
+import type { NewsItemInteractions } from "@/lib/news";
 import { localize, type ReaderLocale } from "@/lib/reader-locale";
 import { evidenceStatusDescription, evidenceStatusLabel } from "@/lib/evidence";
 
 type DigestBriefProps = {
   brief: DigestBrief;
   canRetryAi?: boolean;
-  interactionsByNewsItemId?: Record<string, {
-    feedback: FeedbackSentiment | null;
-    feedbackReason: FeedbackReason | null;
-    noteCount: number;
-  }>;
+  interactionsByNewsItemId: Record<string, NewsItemInteractions>;
 };
 
-type Interactions = Record<string, NonNullable<DigestBriefProps["interactionsByNewsItemId"]>[string] & { busy?: boolean }>;
+type Interactions = Record<string, NewsItemInteractions & { busy?: boolean }>;
 const SourceActionsContext = createContext<{ values: Interactions; update: (id: string, patch: Partial<Interactions[string]>) => void }>({ values: {}, update: () => {} });
 
 function SourceActions({ itemId }: { itemId: string }) {
   const { values, update } = useContext(SourceActionsContext);
   const value = values[itemId];
   const l = useLocalize();
-  return <div className="flex shrink-0 gap-1 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100" aria-label={l("Akcje źródła", "Source actions")}>
-    <NewsNoteAction itemId={itemId} count={value?.noteCount ?? 0} onCreated={() => update(itemId, { noteCount: (value?.noteCount ?? 0) + 1 })} buttonClassName="size-11" />
-    <NewsItemFeedbackActions busy={value?.busy} onPendingChange={busy => update(itemId, { busy })} itemId={itemId} feedback={value?.feedback ?? null} feedbackReason={value?.feedbackReason ?? null} onFeedbackChange={(feedback, feedbackReason) => update(itemId, { feedback, feedbackReason })} likeOnly buttonClassName="size-11" />
-  </div>;
+  if (!value) return null;
+
+  return (
+    <div className="flex shrink-0 gap-1" aria-label={l("Akcje źródła", "Source actions")}>
+      <NewsNoteAction
+        itemId={itemId}
+        count={value.noteCount}
+        onCreated={() => update(itemId, { noteCount: value.noteCount + 1 })}
+        buttonClassName="size-11"
+      />
+      <NewsItemFeedbackActions
+        itemId={itemId}
+        feedback={value.feedback}
+        feedbackReason={value.feedbackReason}
+        busy={value.busy}
+        onPendingChange={(busy) => update(itemId, { busy })}
+        onFeedbackChange={(feedback, feedbackReason) => update(itemId, { feedback, feedbackReason })}
+        buttonClassName="size-11 aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+      />
+    </div>
+  );
 }
 
 function SourceActionsProvider({ initial, children }: { initial: Interactions; children: ReactNode }) {
   const [values, setValues] = useState(initial);
-  return <SourceActionsContext.Provider value={{ values, update: (id, patch) => setValues(previous => ({ ...previous, [id]: { ...(previous[id] ?? { feedback: null, feedbackReason: null, noteCount: 0 }), ...patch } })) }}>{children}</SourceActionsContext.Provider>;
+  return <SourceActionsContext.Provider value={{ values, update: (id, patch) => setValues(previous => ({ ...previous, [id]: { ...previous[id], ...patch } })) }}>{children}</SourceActionsContext.Provider>;
 }
 
 const TECHNICAL_REASON_COPY: Record<string, readonly [string, string]> = {
@@ -69,7 +82,7 @@ function BriefHighlights({ highlights }: { highlights: DigestBrief["highlights"]
       {highlights.slice(0, 3).map((highlight) => (
         <li key={highlight.newsItemId}>
           <a
-            href={highlight.sourceUrl ?? `/news/${highlight.newsItemId}`}
+            href={highlight.sourceUrl ?? `/news/${highlight.newsItemId}?from=%2F`}
             target={highlight.sourceUrl ? "_blank" : undefined}
             rel={highlight.sourceUrl ? "noreferrer" : undefined}
             className="group grid grid-cols-[1fr_auto] content-center gap-3 px-4 py-3 outline-none transition-colors hover:bg-muted/30 focus-visible:bg-muted/45 focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/40 md:px-5 md:py-4"
@@ -100,7 +113,7 @@ function BriefHighlights({ highlights }: { highlights: DigestBrief["highlights"]
   );
 }
 
-export function DigestBriefCard({ brief, canRetryAi = false, interactionsByNewsItemId = {} }: DigestBriefProps) {
+export function DigestBriefCard({ brief, canRetryAi = false, interactionsByNewsItemId }: DigestBriefProps) {
   const l = useLocalize();
   const summaryNewsItemIds = new Set(brief.summaryReferences.map((reference) => reference.newsItemId));
   const additionalHighlights = brief.highlights.filter((highlight) => !summaryNewsItemIds.has(highlight.newsItemId));
@@ -114,7 +127,7 @@ export function DigestBriefCard({ brief, canRetryAi = false, interactionsByNewsI
             <ListTree className="size-5" strokeWidth={2} aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold tracking-tight md:text-2xl">{l("Pełne podsumowanie dnia", "Full daily briefing")}</h1>
+            <h1 className="text-xl font-semibold tracking-tight md:text-2xl">{l("Pełne podsumowanie", "Full briefing")}</h1>
           </div>
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
             <Clock3 className="size-3.5" aria-hidden="true" />
@@ -265,7 +278,7 @@ function SummaryReferenceLinks({
               </div>
               <div className="flex items-center justify-between gap-2 border-t border-border/70 px-2 py-1.5">
                 <a
-                  href={reference.sourceUrl ?? `/news/${reference.newsItemId}`}
+                  href={reference.sourceUrl ?? `/news/${reference.newsItemId}?from=%2F`}
                   target={reference.sourceUrl ? "_blank" : undefined}
                   rel={reference.sourceUrl ? "noreferrer" : undefined}
                   title={reference.title}
@@ -306,7 +319,7 @@ function ReferenceLinks({
         <span key={reference.newsItemId} className="group inline-flex items-center gap-1">
         <a
           key={reference.newsItemId}
-          href={reference.sourceUrl ?? `/news/${reference.newsItemId}`}
+          href={reference.sourceUrl ?? `/news/${reference.newsItemId}?from=%2F`}
           target={reference.sourceUrl ? "_blank" : undefined}
           rel={reference.sourceUrl ? "noreferrer" : undefined}
           title={reference.title}

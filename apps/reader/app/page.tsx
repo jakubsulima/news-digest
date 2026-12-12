@@ -1,3 +1,7 @@
+import { z } from "zod";
+import { Today } from "@/components/today";
+import { getToday } from "@/lib/today";
+import { getWarsawDate } from "@/lib/date-utils";
 import { RotateCcw } from "lucide-react";
 
 import { AppNavbar } from "@/components/app-navbar";
@@ -23,11 +27,73 @@ async function signOut() {
   await supabase.auth.signOut();
 }
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ day?: string }> }) {
   const user = await requireCurrentReader();
-  const [digestRun, digestBrief, feedPage, locale] = await Promise.all([
+  const preview = process.env.READER_TODAY_PREVIEW_EMAILS?.split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  if (process.env.READER_TODAY === "off" || (preview?.length && !preview.includes(user.email?.toLowerCase() ?? "")))
+    return legacyHome(user);
+  const day = (await searchParams).day;
+  const [page, locale, digestRun] = await Promise.all([
+    getToday(user.id, { date: z.iso.date().safeParse(day).data }),
+    getReaderLocale(),
     getDigestRunStatus(),
-    getLatestDigestBrief(),
+  ]);
+  const date = page?.date ?? getWarsawDate();
+  const label = new Intl.DateTimeFormat(localeTag(locale), {
+    day: "numeric",
+    month: "long",
+    timeZone: "Europe/Warsaw",
+  }).format(new Date(date + "T12:00Z"));
+  const retry =
+    digestRun?.status === "failed"
+      ? retryDigestRun
+      : digestRun?.status === "succeeded" && ["fallback", "failed"].includes(digestRun.briefJob?.status ?? "")
+        ? retryAiDigestBrief
+        : null;
+  return (
+    <>
+      <AppNavbar email={user.email || "Reader"} mobileContext={label} signOut={signOut} />
+      <main id="page-top" className="mx-auto w-full max-w-4xl px-4 pb-24 md:px-6 md:pt-5">
+        <DigestRunPanel
+          key={digestRun?.id + ":" + digestRun?.status}
+          initialRun={digestRun}
+          storyCount={page?.dayTotal ?? 0}
+          retrySlot={
+            retry && digestRun ? (
+              <form action={retry.bind(null, digestRun.id)}>
+                <Button type="submit">
+                  <RotateCcw />
+                  {retry === retryAiDigestBrief
+                    ? localize(locale, "Ponów AI", "Retry AI")
+                    : localize(locale, "Ponów etap", "Retry stage")}
+                </Button>
+              </form>
+            ) : null
+          }
+        />
+        {page ? (
+          <Today
+            key={user.id + date}
+            initial={page}
+            today={getWarsawDate()}
+            briefStatus={digestRun?.briefJob?.status ?? ""}
+          />
+        ) : (
+          <p className="py-10">
+            {localize(locale, "Pobierz newsy, aby rozpocząć przegląd.", "Fetch news to start reading.")}
+          </p>
+        )}
+      </main>
+    </>
+  );
+}
+
+async function legacyHome(user:Awaited<ReturnType<typeof requireCurrentReader>>) {
+  const [digestRun, storedBrief, feedPage, locale] = await Promise.all([
+    getDigestRunStatus(),
+    getLatestDigestBrief(user.id),
     getReaderFeedPage(user.id, {
       feed: "all",
       period: "latest",
@@ -37,15 +103,13 @@ export default async function HomePage() {
     getReaderLocale(),
   ]);
   const allInitialItems = Object.values(feedPage.grouped).flat();
-  const interactionsByNewsItemId = Object.fromEntries(
+  const brief = storedBrief?.brief ?? fallbackDigestBriefFromNews(allInitialItems);
+  const interactionsByNewsItemId = storedBrief?.interactionsByNewsItemId ?? Object.fromEntries(
     allInitialItems.map((item) => [item.id, {
       feedback: item.feedback,
       feedbackReason: item.feedbackReason,
       noteCount: item.noteCount,
     }]),
-  );
-  const brief = digestBrief || fallbackDigestBriefFromNews(
-    allInitialItems,
   );
   const digestDateLabel = brief
     ? new Intl.DateTimeFormat(localeTag(locale), {

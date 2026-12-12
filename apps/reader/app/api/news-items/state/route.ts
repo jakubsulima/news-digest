@@ -27,14 +27,14 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ ok: false, error: "Invalid batch state update." }, { status: 400 });
     }
 
-    await setReaderItemsRead(user.id, payload.itemIds, payload.enabled);
+    const confirmed=await setReaderItemsRead(user.id, payload.itemIds, payload.enabled);
     revalidatePath("/");
 
-    for (const itemId of payload.itemIds.slice(0, 100)) {
+    for (const itemId of confirmed) {
       revalidatePath(`/news/${itemId}`);
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ok:confirmed.length===new Set(payload.itemIds).size,confirmed});
   } catch (error) {
     return NextResponse.json({ ok: false, error: errorMessage(error) }, { status: 500 });
   }

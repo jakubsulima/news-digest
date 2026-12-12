@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Database, Json } from "./database.types";
 import { selectCachedArticle, type CachedArticle } from "./cached-article";
+import {supabaseInFilterBatches} from "./supabase-batching";
 import { createSupabaseAdminClient } from "./supabase";
 import { cleanArticleSummary, plainTextFromHtml } from "./text";
 import {
@@ -82,6 +83,8 @@ export type NewsItemWithState = {
   cachedArticle?: CachedArticle | null;
 };
 
+export type NewsItemInteractions = Pick<NewsItemWithState, "feedback" | "feedbackReason" | "noteCount">;
+
 type NewsItemRow = Pick<
   Database["public"]["Tables"]["news_items"]["Row"],
   | "id"
@@ -142,7 +145,7 @@ function jsonStringList(value: Json | undefined) {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
 }
 
-function sourceVariantsFromJson(value: Json): NewsSourceVariant[] {
+export function sourceVariantsFromJson(value: Json): NewsSourceVariant[] {
   if (!Array.isArray(value)) return [];
 
   return value.flatMap((entry) => {
@@ -250,65 +253,140 @@ function newsItemWithState(
   };
 }
 
-export async function getReaderNewsItems(userId: string): Promise<NewsItemWithState[]> {
-  const supabase = createSupabaseAdminClient();
+export async function getReaderNewsItemInteractions(
+  userId: string,
+  items: Pick<NewsItemRow, "id" | "story_cluster_id">[],
+): Promise<Record<string, NewsItemInteractions>> {
+  if (!items.length) return {};
 
-  const [
-    { data: items, error: itemError },
-    { data: states, error: stateError },
-    { data: storyFeedback, error: storyFeedbackError },
-    { data: legacyFeedback, error: legacyFeedbackError },
-    noteCounts,
-  ] = await Promise.all([
-    supabase
-      .from("news_items")
-      .select(NEWS_ITEM_COLUMNS)
-      .order("last_selected_at", { ascending: false, nullsFirst: false })
-      .order("digest_date", { ascending: false })
-      .limit(500),
-    supabase
-      .from("reader_item_states")
-      .select("news_item_id, read_at, saved_at, archived_at")
-      .eq("user_id", userId),
-    supabase
-      .from("reader_story_feedback")
-      .select("story_cluster_id, sentiment, reason")
-      .eq("user_id", userId),
-    supabase.from("reader_item_feedback").select("news_item_id, sentiment").eq("user_id", userId),
-    getReaderNoteCounts(userId),
+  const supabase = createSupabaseAdminClient();
+  const itemIds = items.map((item) => item.id);
+  const clusterIds = [...new Set(items.flatMap((item) => item.story_cluster_id ? [item.story_cluster_id] : []))];
+  const [{ data: storyFeedback, error: storyError }, { data: itemFeedback, error: itemError }, noteCounts] = await Promise.all([
+    clusterIds.length
+      ? supabase.from("reader_story_feedback").select("story_cluster_id, sentiment, reason").eq("user_id", userId).in("story_cluster_id", clusterIds)
+      : { data: [], error: null },
+    supabase.from("reader_item_feedback").select("news_item_id, sentiment").eq("user_id", userId).in("news_item_id", itemIds),
+    getReaderNoteCounts(userId, itemIds),
   ]);
 
-  if (itemError) {
-    throw itemError;
-  }
-  if (stateError) {
-    throw stateError;
-  }
-  if (storyFeedbackError && !isReaderFeedbackSchemaError(storyFeedbackError)) throw storyFeedbackError;
-  if (legacyFeedbackError && !isReaderFeedbackSchemaError(legacyFeedbackError)) throw legacyFeedbackError;
+  if (storyError && !isReaderFeedbackSchemaError(storyError)) throw storyError;
+  if (itemError && !isReaderFeedbackSchemaError(itemError)) throw itemError;
 
-  const statesByItemId = new Map((states || []).map((state) => [state.news_item_id, state]));
-  const storyFeedbackByClusterId = new Map(
-    storyFeedbackError ? [] : (storyFeedback || []).map((row) => [row.story_cluster_id, row]),
-  );
-  const legacyFeedbackByItemId = new Map(
-    legacyFeedbackError ? [] : (legacyFeedback || []).map((row) => [row.news_item_id, row.sentiment]),
-  );
+  const feedbackByClusterId = new Map((storyFeedback ?? []).map((row) => [row.story_cluster_id, row]));
+  const feedbackByItemId = new Map((itemFeedback ?? []).map((row) => [row.news_item_id, row.sentiment]));
 
-  return (items || []).map((item) => {
-    const state = statesByItemId.get(item.id);
-    const durableFeedback = item.story_cluster_id ? storyFeedbackByClusterId.get(item.story_cluster_id) : null;
-    const legacySentiment = legacyFeedbackByItemId.get(item.id);
-    return newsItemWithState(
-      item,
-      state,
-      durableFeedback
-        ? { reason: durableFeedback.reason, sentiment: durableFeedback.sentiment }
-        : legacySentiment
-          ? { reason: "topic", sentiment: legacySentiment }
-          : null,
-      { noteCount: noteCounts.get(item.id) || 0 },
-    );
+  return Object.fromEntries(items.map((item) => {
+    const story = item.story_cluster_id ? feedbackByClusterId.get(item.story_cluster_id) : undefined;
+    const legacySentiment = feedbackByItemId.get(item.id);
+    return [item.id, {
+      feedback: story?.sentiment ?? legacySentiment ?? null,
+      feedbackReason: story?.reason ?? (legacySentiment ? "topic" : null),
+      noteCount: noteCounts.get(item.id) ?? 0,
+    }];
+  }));
+}
+
+// Only ranking and filtering fields are needed until a page has been selected.
+const RANKING_COLUMNS =
+  "id,story_cluster_id,digest_date,title,summary,source,category,editorial_score,selection_score,first_selected_at,last_selected_at,last_material_change_at,changed_fields,source_count,topic_tags,entity_tags,published_at,run:raw_payload->>digestRunId,identity:raw_payload->>readerSourceId";
+
+export async function getReaderNewsItems(
+  userId: string,
+  request: { period: string; view: string },
+  anchor: string | null = null,
+) {
+  const db = createSupabaseAdminClient();
+  const saved = request.view === "saved";
+  const states = new Map<string, ReaderItemStateRow>();
+  for (let start = 0; ; start += 500) {
+    let query = db.from("reader_item_states").select("news_item_id,read_at,saved_at,archived_at").eq("user_id", userId);
+    if (saved) query = query.not("saved_at", "is", null);
+    const { data, error } = await query.order("news_item_id").range(start, start + 499);
+    if (error) throw error;
+    for (const state of data) states.set(state.news_item_id, state);
+    if (data.length < 500) break;
+  }
+  const items: NewsItemWithState[] = [];
+  const latest = !saved && request.view !== "archived" && request.period === "latest";
+  const edition = latest
+    ? await db
+        .from("news_items")
+        .select("digest_date,run:raw_payload->>digestRunId")
+        .order("last_selected_at", { ascending: false, nullsFirst: false })
+        .order("digest_date", { ascending: false })
+        .order("id")
+        .limit(1)
+        .maybeSingle()
+    : null;
+  if (edition?.error) throw edition.error;
+  const idsToRank = new Set([...states].filter(([, state]) => state.saved_at || state.archived_at).map(([id]) => id));
+  if (saved && anchor) idsToRank.add(anchor);
+  // Saved and archived counts span editions. Include their lightweight records
+  // alongside the latest edition and hydrate only the requested page.
+  const stateBatches = supabaseInFilterBatches([...idsToRank]);
+  const batches = saved ? stateBatches : latest ? [null, ...stateBatches] : [null];
+  const seen = new Set<string>();
+  for (const ids of batches) {
+    for (let start = 0; ; start += 500) {
+      let query = db.from("news_items").select(RANKING_COLUMNS);
+      if (ids) query = query.in("id", ids);
+      if (!ids && edition?.data)
+        query = edition.data.run
+          ? query.contains("raw_payload", { digestRunId: edition.data.run })
+          : query.eq("digest_date", edition.data.digest_date);
+      const { data, error } = await query
+        .order("last_selected_at", { ascending: false, nullsFirst: false })
+        .order("digest_date", { ascending: false })
+        .order("id")
+        .range(start, start + 499);
+      if (error) throw error;
+      for (const row of data) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        items.push(
+          newsItemWithState(
+            {
+              ...row,
+              external_id: "",
+              source_url: "",
+              source_variants: [],
+              importance_score: null,
+              raw_payload: { digestRunId: row.run, score: { components: { readerSourceId: row.identity } } },
+            },
+            states.get(row.id),
+            null,
+          ),
+        );
+      }
+      if (data.length < 500) break;
+    }
+  }
+  return items;
+}
+
+export async function hydrateReaderPage(userId: string, items: NewsItemWithState[]) {
+  const db = createSupabaseAdminClient();
+  const rows: NewsItemRow[] = [];
+  for (const ids of supabaseInFilterBatches(items.map((i) => i.id))) {
+    const { data, error } = await db.from("news_items").select(NEWS_ITEM_COLUMNS).in("id", ids);
+    if (error) throw error;
+    rows.push(...data);
+  }
+  const interactions = await getReaderNewsItemInteractions(userId, rows);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return items.map((item) => {
+    const row = byId.get(item.id);
+    return row
+      ? {
+          ...newsItemWithState(
+            row,
+            { saved_at: item.savedAt, read_at: item.readAt, archived_at: item.archivedAt },
+            null,
+          ),
+          ...interactions[item.id],
+        }
+      : item;
   });
 }
 

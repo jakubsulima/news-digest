@@ -37,6 +37,7 @@ export function MobileBottomNav() {
 
           return (
             <Link
+              prefetch={false}
               key={item.href}
               href={item.href === "/news" ? newsHref : item.href}
               aria-current={active ? "page" : undefined}

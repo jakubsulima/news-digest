@@ -3,6 +3,7 @@ import { getWarsawDate } from "../date-utils";
 import { fetchBoundedText } from "../source-discovery/bounded-fetch";
 import type { DnsLookup } from "../source-discovery/types";
 import { cleanArticleSummary, decodeHtmlEntities, plainTextFromHtml } from "../text";
+import { fetchByHost } from "./day-policy";
 import { FEED_FETCH_TIMEOUT_MS, USER_AGENT } from "./constants";
 
 type SourceItemInsert = Database["public"]["Tables"]["source_items"]["Insert"];
@@ -23,6 +24,7 @@ type FetchSourceItemsForRunOptions = {
   fetchImpl?: typeof fetch;
   lookup?: DnsLookup;
   now?: Date;
+  freshnessWindowHours?: number;
 };
 
 const MAX_RAW_ITEM_XML_LENGTH = 20_000;
@@ -144,6 +146,7 @@ function parseSourceFeedWithStats(
   source: SourceConfig,
   digestRunId: string,
   allowedWarsawDates?: Set<string>,
+  cutoff?: number,
 ) {
   const items: SourceItemInsert[] = [];
   let parsedItemCount = 0;
@@ -161,13 +164,15 @@ function parseSourceFeedWithStats(
       parsePublishedAt(tagText(itemXml, "pubDate")) ||
       parsePublishedAt(tagText(itemXml, "published")) ||
       parsePublishedAt(tagText(itemXml, "updated")) ||
+      parsePublishedAt(tagText(itemXml, "a10:updated")) ||
+      parsePublishedAt(tagText(itemXml, "atom:updated")) ||
       parsePublishedAt(tagText(itemXml, "dc:date"));
 
     if (!title && !link) {
       continue;
     }
 
-    if (allowedWarsawDates && !publishedAtIsRecent(publishedAt, allowedWarsawDates)) {
+    if (allowedWarsawDates && (!publishedAtIsRecent(publishedAt, allowedWarsawDates) || (cutoff && Date.parse(publishedAt!) < cutoff))) {
       if (publishedAt) {
         skippedOldItemCount += 1;
       } else {
@@ -217,6 +222,7 @@ async function fetchSource(
   fetchImpl: typeof fetch | undefined,
   lookup: DnsLookup | undefined,
   allowedWarsawDates: Set<string>,
+  cutoff?: number,
 ) {
   const startedAt = Date.now();
   let feedXml: string;
@@ -232,7 +238,7 @@ async function fetchSource(
     const httpStatus = message.match(/HTTP\s+(\d{3})/i)?.[1];
     throw new Error(httpStatus ? `${source.name}: HTTP ${httpStatus}` : `${source.name}: ${message}`);
   }
-  const result = parseSourceFeedWithStats(feedXml, source, digestRunId, allowedWarsawDates);
+  const result = parseSourceFeedWithStats(feedXml, source, digestRunId, allowedWarsawDates, cutoff);
 
   return {
     ...result,
@@ -255,16 +261,18 @@ export async function fetchSourceItemsForRun({
   sources,
   fetchImpl,
   lookup,
-  now = new Date(),
+  now = new Date(), freshnessWindowHours,
 }: FetchSourceItemsForRunOptions) {
-  const allowedWarsawDates = recentWarsawDates(now);
-  const settled = await Promise.all(
-    sources.map(async (source) => {
+  const cutoff=freshnessWindowHours ? now.getTime()-freshnessWindowHours*3600000 : undefined;
+  const allowedWarsawDates = recentWarsawDates(now,freshnessWindowHours ? Math.ceil(freshnessWindowHours/24)+1 : undefined);
+  const settled = await fetchByHost(sources,source=>{
+    try{return new URL(source.url).hostname}catch{return source.name}
+  }, async (source) => {
       const startedAt = Date.now();
 
       try {
         return {
-          result: await fetchSource(source, digestRunId, fetchImpl, lookup, allowedWarsawDates),
+          result: await fetchSource(source, digestRunId, fetchImpl, lookup, allowedWarsawDates,cutoff),
           source,
           status: "fulfilled" as const,
         };
@@ -276,8 +284,7 @@ export async function fetchSourceItemsForRun({
           status: "rejected" as const,
         };
       }
-    }),
-  );
+    });
   const sourceItems: SourceItemInsert[] = [];
   const sourceObservations: SourceRunObservationInsert[] = [];
   const sourceCounts: Record<string, number> = {};
