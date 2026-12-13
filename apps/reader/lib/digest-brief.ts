@@ -1,3 +1,4 @@
+import { startTiming, timed } from "./reader-timing";
 import "server-only";
 
 import { fallbackDigestBrief } from "./ai-summary";
@@ -229,19 +230,60 @@ export function fallbackDigestBriefFromNews(items: DigestBriefFallbackArticle[],
   };
 }
 
-export async function getLatestDigestBrief(userId: string, version?: string): Promise<{
+export async function getLatestDigestBrief(
+  userId: string,
+  version?: string,
+): Promise<{
   brief: LocalizedDigestBrief;
   interactionsByNewsItemId: Record<string, NewsItemInteractions>;
+} | null> {
+  const result = await readBrief(userId, version);
+  if (!result) return null;
+  return { brief: result.brief, interactionsByNewsItemId: await result.interactions };
+}
+
+export type StreamedBrief = ReturnType<typeof streamBrief>;
+
+export async function streamBrief(userId: string, edition: { version: string; until: string; date: string }) {
+  try {
+    return await readBrief(userId, edition.version, edition);
+  } catch {
+    return "error" as const;
+  }
+}
+
+async function readBrief(
+  userId: string,
+  version?: string,
+  edition?: { until: string; date: string },
+): Promise<{
+  brief: LocalizedDigestBrief;
+  interactions: Promise<Record<string, NewsItemInteractions>>;
 } | null> {
   const supabase = createSupabaseAdminClient();
   const query = supabase
     .from("digest_summaries")
-    .select("prompt_version, generation_kind, generation_reason, created_at, digest_run_id, coverage_note, digest_date, highlights, reading_time_minutes, sections, summary, watchlist")
-  const { data, error } = await (version ? query.eq("digest_run_id",version).eq("generation_kind","ai") : query)
-    .order("digest_date", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .select(
+      "prompt_version, generation_kind, generation_reason, created_at, digest_run_id, coverage_note, digest_date, highlights, reading_time_minutes, sections, summary, watchlist",
+    );
+  const [{ data, error }, stage] = await Promise.all([
+    timed(
+      "brief",
+      (version ? query.eq("digest_run_id", version).eq("generation_kind", "ai") : query)
+        .order("digest_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ),
+    version
+      ? supabase
+          .from("pipeline_stage_runs")
+          .select("scope:metrics->>briefScope")
+          .eq("digest_run_id", version)
+          .eq("stage_name", "reader_publication")
+          .maybeSingle()
+      : null,
+  ]);
 
   if (error) {
     if (isDigestBriefSchemaError(error)) {
@@ -253,51 +295,67 @@ export async function getLatestDigestBrief(userId: string, version?: string): Pr
 
   if (!data) return null;
 
-  const stage=version?await supabase.from("pipeline_stage_runs").select("metrics").eq("digest_run_id",version).eq("stage_name","reader_publication").maybeSingle():null;
-  const scope=(stage?.data?.metrics as {briefScope?:string}|null)?.briefScope==="day"?"day":"latest";
+  if (stage?.error) throw stage.error;
+  if (edition && data.digest_date !== edition.date) return null;
+  const scope = stage?.data?.scope === "day" ? "day" : "latest";
   const sections = parseSections(data.sections);
   const watchlist = parseWatchlist(data.watchlist);
   const highlights = parseHighlights(data.highlights);
   const summary = data.summary;
   const coverageNote = data.coverage_note;
-  const newsItemIds = Array.from(new Set([
-    ...highlights.map((highlight) => highlight.newsItemId),
-    ...sections.flatMap((section) => section.paragraphs.flatMap((paragraph) => paragraph.references.map((reference) => reference.newsItemId))),
-    ...watchlist.flatMap((item) => item.references.map((reference) => reference.newsItemId)),
-  ]));
+  const newsItemIds = Array.from(
+    new Set([
+      ...highlights.map((highlight) => highlight.newsItemId),
+      ...sections.flatMap((section) =>
+        section.paragraphs.flatMap((paragraph) => paragraph.references.map((reference) => reference.newsItemId)),
+      ),
+      ...watchlist.flatMap((item) => item.references.map((reference) => reference.newsItemId)),
+    ]),
+  );
   const sourceUrlByNewsItemId = new Map<string, string>();
-  let interactionsByNewsItemId: Record<string, NewsItemInteractions> = {};
+  let interactions: Promise<Record<string, NewsItemInteractions>> = Promise.resolve({});
 
   const publicationIds = new Map<string, string>();
   if (newsItemIds.length) {
     // A day briefing can cite an earlier run. Freeze the same cutoff as the day list.
-    const cutoff = version && scope === "day"
-      ? await supabase.from("digest_publications").select("published_at")
-          .eq("digest_run_id", version).limit(1).maybeSingle()
-      : null;
+    const cutoff =
+      !edition && version && scope === "day"
+        ? await supabase
+            .from("digest_publications")
+            .select("published_at")
+            .eq("digest_run_id", version)
+            .limit(1)
+            .maybeSingle()
+        : null;
     if (cutoff?.error) throw cutoff.error;
-    const publications = supabase.from("digest_publications")
-      .select("news_item_id,story_cluster_id,digest_run_id,card")
+    const until = edition?.until ?? cutoff?.data?.published_at;
+    const publications = supabase
+      .from("digest_publications")
+      .select("news_item_id,story_cluster_id,digest_run_id,published_at,source_url:card->>source_url")
       .in("news_item_id", newsItemIds);
+    const done = startTiming("citations");
     const result = version
-      ? cutoff?.data
-        ? await publications.eq("report_date", data.digest_date).lte("published_at", cutoff.data.published_at)
+      ? scope === "day" && until
+        ? await publications
+            .eq("report_date", data.digest_date)
+            .lte("published_at", until)
             .order("published_at", { ascending: false })
         : await publications.eq("digest_run_id", version)
-      : await supabase.from("news_items").select("id,source_url,story_cluster_id").in("id",newsItemIds);
+      : await supabase.from("news_items").select("id,source_url,story_cluster_id").in("id", newsItemIds);
+    done();
     if (result.error) throw result.error;
-    const sourceRows = result.data.flatMap(row => {
+    const sourceRows = result.data.flatMap((row) => {
       if ("id" in row) {
         sourceUrlByNewsItemId.set(row.id, row.source_url);
         return [{ id: row.id, story_cluster_id: row.story_cluster_id }];
       }
       if (publicationIds.has(row.news_item_id)) return [];
       publicationIds.set(row.news_item_id, row.digest_run_id);
-      const url = (row.card as {source_url?:string}).source_url;
+      const url = row.source_url;
       if (url) sourceUrlByNewsItemId.set(row.news_item_id, url);
       return [{ id: row.news_item_id, story_cluster_id: row.story_cluster_id }];
     });
-    interactionsByNewsItemId = await getReaderNewsItemInteractions(userId, sourceRows);
+    interactions = timed("brief-actions", getReaderNewsItemInteractions(userId, sourceRows)).catch(() => ({}));
   }
 
   const withSourceUrl = <T extends { newsItemId: string; sourceUrl: string | null }>(item: T): T => ({
@@ -308,7 +366,7 @@ export async function getLatestDigestBrief(userId: string, version?: string): Pr
     ...section,
     paragraphs: section.paragraphs.map((paragraph) => ({
       ...paragraph,
-      references: paragraph.references.map(reference => ({
+      references: paragraph.references.map((reference) => ({
         ...withSourceUrl(reference),
         publicationId: publicationIds.get(reference.newsItemId),
       })),
@@ -318,17 +376,25 @@ export async function getLatestDigestBrief(userId: string, version?: string): Pr
     ...item,
     references: item.references.map(withSourceUrl),
   }));
-  const linkedHighlights = highlights.map(highlight => ({
+  const linkedHighlights = highlights.map((highlight) => ({
     ...withSourceUrl(highlight),
     publicationId: publicationIds.get(highlight.newsItemId),
   }));
   const explicitlyLinkedSummaryHighlights = linkedHighlights.filter((highlight) => highlight.supportsSummary);
-  const summaryReferences = (explicitlyLinkedSummaryHighlights.length ? explicitlyLinkedSummaryHighlights : linkedHighlights)
-    .map(({ newsItemId, source, sourceUrl, title, whatHappened }) => ({ newsItemId, source, sourceUrl, title, whatHappened }));
+  const summaryReferences = (
+    explicitlyLinkedSummaryHighlights.length ? explicitlyLinkedSummaryHighlights : linkedHighlights
+  ).map(({ newsItemId, source, sourceUrl, title, whatHappened }) => ({
+    newsItemId,
+    source,
+    sourceUrl,
+    title,
+    whatHappened,
+  }));
 
   return {
     brief: {
-      scope,coverageNote,
+      scope,
+      coverageNote,
       locale: data.prompt_version?.endsWith("-en") ? "en" : "pl",
       digestDate: data.digest_date,
       generationKind: data.generation_kind,
@@ -336,12 +402,17 @@ export async function getLatestDigestBrief(userId: string, version?: string): Pr
       createdAt: data.created_at,
       digestRunId: data.digest_run_id,
       highlights: linkedHighlights,
-      readingTimeMinutes: readingTimeMinutesForDigestBrief({ coverageNote, sections: linkedSections, summary, watchlist: linkedWatchlist }),
+      readingTimeMinutes: readingTimeMinutesForDigestBrief({
+        coverageNote,
+        sections: linkedSections,
+        summary,
+        watchlist: linkedWatchlist,
+      }),
       sections: linkedSections,
       summary,
       summaryReferences,
       watchlist: linkedWatchlist,
     },
-    interactionsByNewsItemId,
+    interactions,
   };
 }

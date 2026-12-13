@@ -167,3 +167,15 @@ describe("reader feed ranking", () => {
     expect(priorityLabel(54)).toBe("Background");
   });
 });
+
+it.each(["v1", "v2"] as const)("preserves complete latest/top decisions without preferences in %s", (mode) => {
+  const rows = Array.from({ length: 25 }, (_, i) => item(String(i), { editorialScore: (i % 4) + 70 }));
+  const rich = buildFeedbackProfile([
+    { category: "Software", sentiment: "more", source: "Example", summary: "software platform", title: "Platform" },
+  ]);
+  for (const sort of ["latest", "top"] as const) {
+    const rank = (profile: typeof rich) =>
+      rankReaderItems(rows, profile, sort, "2026-07-10T00:00Z", Date.parse("2026-07-11T10:00Z"), mode);
+    expect(rank(rich)).toEqual(rank(buildFeedbackProfile([])));
+  }
+});

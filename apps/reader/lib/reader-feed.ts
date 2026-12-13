@@ -1,7 +1,8 @@
+import { startTiming, timed } from "./reader-timing";
 import "server-only";
 
 import { READER_FEEDS, type ReaderFeedId } from "./feed-categories";
-import { getReaderNewsItems,hydrateReaderPage } from "./news";
+import { getReaderNewsItems, hydrateReaderPage } from "./news";
 import { getReaderDigestSettings } from "./digest-settings";
 import { buildFeedbackProfile, getFeedbackProfileForUser } from "./reader-feedback";
 import {
@@ -34,10 +35,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3
 export function resolveRankingSnapshot(request: Pick<ReaderFeedRequest, "cursor" | "rankedAt" | "rankingContextId">) {
   const rankedAtIsValid = Boolean(request.rankedAt && !Number.isNaN(Date.parse(request.rankedAt)));
   const canContinue = Boolean(
-    request.cursor &&
-    request.rankingContextId &&
-    UUID_PATTERN.test(request.rankingContextId) &&
-    rankedAtIsValid,
+    request.cursor && request.rankingContextId && UUID_PATTERN.test(request.rankingContextId) && rankedAtIsValid,
   );
 
   return canContinue
@@ -64,21 +62,47 @@ export function encodeFeedCursor(itemId: string) {
   return Buffer.from(itemId, "utf8").toString("base64url");
 }
 
-export async function getReaderFeedPage(userId: string, request: ReaderFeedRequest) {
-  const rankingSnapshot = resolveRankingSnapshot(request);
-  const [items, settings, storedPreviousVisitAt] = await Promise.all([
-    getReaderNewsItems(userId,request,decodeFeedCursor(request.cursor)),
-    getReaderDigestSettings(userId),
-    getReaderLastVisit(userId),
+export async function getReaderFeedPage(
+  userId: string,
+  request: ReaderFeedRequest,
+  settings = timed("settings", getReaderDigestSettings(userId)),
+) {
+  const snapshot = resolveRankingSnapshot(request);
+  const preferences = settings.then(async (config) => {
+    const mode = config.recommendationPolicyMode;
+    const [profile, gate] = await Promise.all([
+      request.sort === "for-you" && config.personalizationEnabled
+        ? timed(
+            "profile",
+            getFeedbackProfileForUser(userId, { includeImplicit: config.implicitPersonalizationEnabled }),
+          )
+        : buildFeedbackProfile([]),
+      mode === "v2" ? getRecommendationPolicyGate().catch(() => ({ passed: false })) : null,
+    ]);
+    const policy: "v1" | "v2" | "shadow" = gate?.passed ? "v2" : mode === "v1" ? "v1" : "shadow";
+    return { profile, policy } as const;
+  });
+  const candidates = () => getReaderNewsItems(userId, request, decodeFeedCursor(request.cursor));
+  const [items, { profile, policy }, visit] = await Promise.all([
+    candidates(),
+    preferences,
+    request.previousVisitAt === undefined ? timed("visit", getReaderLastVisit(userId)) : request.previousVisitAt,
   ]);
-  const profile = settings.personalizationEnabled
-    ? await getFeedbackProfileForUser(userId, { includeImplicit: settings.implicitPersonalizationEnabled })
-    : buildFeedbackProfile([]);
-  const effectiveRecommendationPolicyMode = settings.recommendationPolicyMode === "v2" &&
-    (await getRecommendationPolicyGate().catch(() => ({ passed: false }))).passed
-    ? "v2"
-    : settings.recommendationPolicyMode === "v1" ? "v1" : "shadow";
-  const previousVisitAt = request.previousVisitAt === undefined ? storedPreviousVisitAt : request.previousVisitAt;
+  const build = (rows: typeof items) => buildPage(userId, request, rows, profile, policy, visit, snapshot);
+  const first = await build(items);
+  return first.missing ? (await build(await candidates())).page : first.page;
+}
+
+async function buildPage(
+  userId: string,
+  request: ReaderFeedRequest,
+  items: Awaited<ReturnType<typeof getReaderNewsItems>>,
+  profile: ReturnType<typeof buildFeedbackProfile>,
+  effectiveRecommendationPolicyMode: "v1" | "shadow" | "v2",
+  previousVisitAt: string | null,
+  rankingSnapshot: ReturnType<typeof resolveRankingSnapshot>,
+) {
+  const endRanking = startTiming("ranking");
   const latestDigestItem = items.reduce<(typeof items)[number] | null>((latest, item) => {
     if (!latest) return item;
     const itemSelectedAt = Date.parse(item.lastSelectedAt || "") || 0;
@@ -97,9 +121,9 @@ export async function getReaderFeedPage(userId: string, request: ReaderFeedReque
     view: request.view,
   });
   const cursorId = decodeFeedCursor(request.cursor);
-  const anchor=cursorId?items.find(item=>item.id===cursorId):null;
+  const anchor = cursorId ? items.find((item) => item.id === cursorId) : null;
   const ranked = rankReaderItems(
-    anchor&&!periodItems.includes(anchor)?[...periodItems,anchor]:periodItems,
+    anchor && !periodItems.includes(anchor) ? [...periodItems, anchor] : periodItems,
     profile,
     request.sort,
     previousVisitAt,
@@ -109,40 +133,49 @@ export async function getReaderFeedPage(userId: string, request: ReaderFeedReque
   const cursorIndex = cursorId ? ranked.findIndex((item) => item.id === cursorId) : -1;
   const offset = cursorIndex >= 0 ? cursorIndex + 1 : 0;
   const limit = Math.max(5, Math.min(100, request.limit ?? 20));
-  const slice=ranked.slice(offset,offset+limit);
-  const hydrated=await hydrateReaderPage(userId,slice);
-  const pageItems=slice.map((item,i)=>({...item,...hydrated[i]}));
-  const hasMore = offset + pageItems.length < ranked.length;
+  const slice = ranked.slice(offset, offset + limit);
+  endRanking();
+  const hydrated = await hydrateReaderPage(userId, slice);
+  const pageItems = slice.flatMap((item, i) => (hydrated[i] ? [{ ...item, ...hydrated[i] }] : []));
+  const hasMore = offset + slice.length < ranked.length;
 
   const feedCounts = Object.fromEntries(
-    READER_FEEDS.map((feed) => [feed.id, filterFeedItems(items, {
-      feed: feed.id,
-      latestDigestDate,
-      latestDigestRunId,
-      period: request.period,
-      previousVisitAt,
-      view: request.view,
-    }).length]),
+    READER_FEEDS.map((feed) => [
+      feed.id,
+      filterFeedItems(items, {
+        feed: feed.id,
+        latestDigestDate,
+        latestDigestRunId,
+        period: request.period,
+        previousVisitAt,
+        view: request.view,
+      }).length,
+    ]),
   );
   const viewCounts = Object.fromEntries(
-    READER_VIEWS.map((view) => [view.id, filterFeedItems(items, {
-      feed: request.feed,
-      latestDigestDate,
-      latestDigestRunId,
-      period: request.period,
-      previousVisitAt,
-      view: view.id,
-    }).length]),
+    READER_VIEWS.map((view) => [
+      view.id,
+      filterFeedItems(items, {
+        feed: request.feed,
+        latestDigestDate,
+        latestDigestRunId,
+        period: request.period,
+        previousVisitAt,
+        view: view.id,
+      }).length,
+    ]),
   );
 
-  return {
+  const page = {
     feedCounts,
-    grouped: request.sort==="latest" ? {top:pageItems,more:[],actionable:[],worthKnowing:[]} : groupReaderItems(pageItems),
+    grouped:
+      request.sort === "latest"
+        ? { top: pageItems, more: [], actionable: [], worthKnowing: [] }
+        : groupReaderItems(pageItems),
     latestDigestDate,
     nextCursor: hasMore && pageItems.length ? encodeFeedCursor(pageItems.at(-1)!.id) : null,
-    policyVersion: effectiveRecommendationPolicyMode === "v2"
-      ? READER_RECOMMENDATION_POLICY_VERSION
-      : READER_RANKING_POLICY_VERSION,
+    policyVersion:
+      effectiveRecommendationPolicyMode === "v2" ? READER_RECOMMENDATION_POLICY_VERSION : READER_RANKING_POLICY_VERSION,
     previousVisitAt,
     rankedAt: rankingSnapshot.rankedAt,
     rankingContextId: rankingSnapshot.rankingContextId,
@@ -155,6 +188,7 @@ export async function getReaderFeedPage(userId: string, request: ReaderFeedReque
     totalCount: periodItems.length,
     viewCounts,
   };
+  return { page, missing: pageItems.length !== slice.length };
 }
 
 export type ReaderFeedPage = Awaited<ReturnType<typeof getReaderFeedPage>>;

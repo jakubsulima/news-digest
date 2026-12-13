@@ -17,6 +17,7 @@ jobs:
       ALLOWED_READER_EMAILS: ci@example.com
       INGEST_SECRET: ci-ingest-secret
       CRON_SECRET: ci-cron-secret
+      READER_STREAM_BRIEF: "1"
       NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
     steps:
       - name: Check out repository
@@ -53,3 +54,4 @@ jobs:
           trap 'kill "$server"' EXIT
           curl --retry 10 --retry-connrefused --retry-delay 1 -sS http://127.0.0.1:3000/login >/dev/null
           node infra/tests/today.cjs
+          CHECK_READER=1 TRIALS=1 node infra/tests/reader-performance.cjs

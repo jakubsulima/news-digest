@@ -13,7 +13,7 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const parsedLimit = Number(params.get("limit") || NaN);
   const since = params.get("since");
-  const previousVisitAt = since && !Number.isNaN(Date.parse(since)) ? new Date(since).toISOString() : undefined;
+  const previousVisitAt = since === "" ? null : since && !Number.isNaN(Date.parse(since)) ? new Date(since).toISOString() : undefined;
   const cursor = params.get("cursor");
   const rankedAt = params.get("rankedAt");
   const rankingContextId = params.get("rankingContextId");

@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { timed } from "./reader-timing";
 import "server-only";
 
 import type { Json, Database } from "./database.types";
@@ -14,6 +16,7 @@ export type SourcePortfolioMode = "manual" | "advisory" | "automatic";
 export type RecommendationPolicyMode = "shadow" | "v2" | "v1";
 
 export type ReaderDigestSettings = {
+  streamBrief?: boolean | null;
   locale?: import("./reader-locale").ReaderLocale;
   excludedKeywords: string[];
   feedTargets: DigestFeedTargets;
@@ -181,6 +184,7 @@ function normalizeSettings(row: SettingsRow | null): ReaderDigestSettings {
   }
 
   return {
+    streamBrief: row.stream_brief ?? null,
     locale: row.reader_locale ?? "en",
     excludedKeywords: jsonStringArray(row.excluded_keywords),
     feedTargets: parseFeedTargets(row.feed_targets),
@@ -236,6 +240,8 @@ export async function getReaderDigestSettings(userId: string): Promise<ReaderDig
 
   return normalizeSettings(data);
 }
+
+export const renderSettings = cache((userId: string) => timed("settings", getReaderDigestSettings(userId)));
 
 export async function getDigestSettingsForRun(digestRunId: string): Promise<ReaderDigestSettings> {
   const supabase = createSupabaseAdminClient();

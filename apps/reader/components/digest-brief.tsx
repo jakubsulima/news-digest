@@ -2,7 +2,7 @@
 
 import { ArrowRight, Clock3, ExternalLink, ListTree, Newspaper, ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { retryAiDigestBrief } from "@/lib/actions";
 
 import { NewsItemFeedbackActions } from "@/components/news-item-feedback-actions";
@@ -50,9 +50,39 @@ function SourceActions({ itemId }: { itemId: string }) {
   );
 }
 
-function SourceActionsProvider({ initial, children }: { initial: Interactions; children: ReactNode }) {
-  const [values, setValues] = useState(initial);
-  return <SourceActionsContext.Provider value={{ values, update: (id, patch) => setValues(previous => ({ ...previous, [id]: { ...previous[id], ...patch } })) }}>{children}</SourceActionsContext.Provider>;
+function SourceActionsProvider({
+  initial,
+  children,
+}: {
+  initial: Interactions | Promise<Interactions>;
+  children: ReactNode;
+}) {
+  const [loaded, setLoaded] = useState<Interactions>(() =>
+    typeof initial.then === "function" ? {} : (initial as Interactions),
+  );
+  const [edits, setEdits] = useState<Record<string, Partial<Interactions[string]>>>({});
+  useEffect(() => {
+    let current = true;
+    void Promise.resolve(initial).then((values) => {
+      if (current) setLoaded(values);
+    });
+    return () => {
+      current = false;
+    };
+  }, [initial]);
+
+  // A later snapshot may update other fields, but local feedback and notes win.
+  const values = Object.fromEntries(Object.entries(loaded).map(([id, value]) => [id, { ...value, ...edits[id] }]));
+  return (
+    <SourceActionsContext.Provider
+      value={{
+        values,
+        update: (id, patch) => setEdits((previous) => ({ ...previous, [id]: { ...previous[id], ...patch } })),
+      }}
+    >
+      {children}
+    </SourceActionsContext.Provider>
+  );
 }
 
 const TECHNICAL_REASON_COPY: Record<string, readonly [string, string]> = {
@@ -119,7 +149,7 @@ export function DigestBriefCard({ brief, canRetryAi = false, interactionsByNewsI
   const additionalHighlights = brief.highlights.filter((highlight) => !summaryNewsItemIds.has(highlight.newsItemId));
 
   return (
-    <SourceActionsProvider key={brief.createdAt ?? brief.digestDate} initial={interactionsByNewsItemId}>
+    <SourceActionsProvider key={brief.digestRunId ?? brief.digestDate} initial={interactionsByNewsItemId}>
     <section className="-mx-4 overflow-hidden bg-background md:mx-0 md:rounded-2xl md:border md:bg-card md:shadow-sm" aria-label={l("Podsumowanie dnia", "Daily summary")}>
       <div className="border-b px-4 py-5 md:px-7 md:py-7">
         <div className="flex items-center gap-3">
@@ -177,7 +207,7 @@ export function DigestBriefCard({ brief, canRetryAi = false, interactionsByNewsI
   );
 }
 
-export function TodayBrief({ brief, interactionsByNewsItemId, total }: DigestBriefProps & { total: number }) {
+export function TodayBrief({ brief, interactionsByNewsItemId, total }: Pick<DigestBriefProps, "brief"> & { total: number; interactionsByNewsItemId: Interactions | Promise<Interactions> }) {
   const l = useLocalize();
   const coverage = new Set([
     ...brief.highlights.map(h => h.newsItemId),
@@ -185,7 +215,7 @@ export function TodayBrief({ brief, interactionsByNewsItemId, total }: DigestBri
     ...brief.watchlist.flatMap(w => w.references.map(r => r.newsItemId)),
   ]).size;
   return (
-    <SourceActionsProvider key={brief.createdAt ?? brief.digestDate} initial={interactionsByNewsItemId}>
+    <SourceActionsProvider key={brief.digestRunId ?? brief.digestDate} initial={interactionsByNewsItemId}>
       <section className="mb-5 border-b py-4 [overflow-wrap:anywhere]">
         <h2 className="text-sm font-semibold text-primary">{brief.scope === "day"
           ? l("Podsumowanie dnia", "Daily summary")

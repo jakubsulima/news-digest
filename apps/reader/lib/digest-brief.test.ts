@@ -74,3 +74,70 @@ it("loads the reader's saved interactions for references in a stored briefing", 
   });
   expect(result?.interactionsByNewsItemId).not.toHaveProperty(removedId);
 });
+
+it("freezes day citations at the selected edition and streams before feedback", async () => {
+  const { streamBrief } = await import("./digest-brief");
+  const id = "10000000-0000-4000-8000-000000000001";
+  const edition = { date: "2026-12-10", version: "run-b", until: "2026-12-10T12:00:00Z" };
+  const calls: string[] = [];
+  let release!: () => void;
+  const ratings = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.mocked(createSupabaseAdminClient).mockReturnValue({
+    from(table: string) {
+      const query = {
+        select(fields: string) {
+          calls.push(table + " " + fields);
+          return query;
+        },
+        eq: () => query,
+        limit: () => query,
+        in: () => query,
+        not: () => query,
+        order: () => query,
+        lte: (key: string, value: string) => {
+          calls.push(key + " " + value);
+          return query;
+        },
+        maybeSingle: async () => ({
+          data:
+            table === "pipeline_stage_runs"
+              ? { scope: "day" }
+              : {
+                  digest_date: edition.date,
+                  digest_run_id: edition.version,
+                  summary: "Ready",
+                  coverage_note: "Coverage",
+                  highlights: [{ newsItemId: id, title: "News", source: "Publisher", whyItMatters: "Context" }],
+                  sections: [],
+                  watchlist: [],
+                },
+        }),
+        then: async (resolve: (v: unknown) => void) => {
+          if (table === "digest_publications")
+            return resolve({
+              data: ["run-a", "old"].map((digest_run_id) => ({
+                digest_run_id,
+                news_item_id: id,
+                source_url: "https://example.invalid/" + digest_run_id,
+              })),
+            });
+          await ratings;
+          resolve({ error: new Error("Unavailable") });
+        },
+      };
+      return query;
+    },
+  } as unknown as ReturnType<typeof createSupabaseAdminClient>);
+  const result = await streamBrief("reader", edition);
+  expect(result).toMatchObject({
+    brief: { highlights: [{ publicationId: "run-a", sourceUrl: "https://example.invalid/run-a" }] },
+  });
+  expect(calls).toContain("published_at " + edition.until);
+  expect(calls.filter((s) => s.startsWith("digest_publications"))).toEqual([
+    "digest_publications news_item_id,story_cluster_id,digest_run_id,published_at,source_url:card->>source_url",
+  ]);
+  release();
+  if (result && result !== "error") expect(await result.interactions).toEqual({});
+});

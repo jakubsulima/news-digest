@@ -289,7 +289,7 @@ export function NewsFeed({
       if (cursor) params.set("cursor", cursor);
       if (cursor) params.set("rankedAt", page.rankedAt);
       if (cursor) params.set("rankingContextId", page.rankingContextId);
-      if (initialPage.previousVisitAt) params.set("since", initialPage.previousVisitAt);
+      params.set("since", initialPage.previousVisitAt ?? "");
       const response = await fetch(`/api/news-feed?${params}`, { signal: controller.signal });
       const payload = (await response.json().catch(() => null)) as ReaderFeedPage & { error?: string };
       if (!response.ok || !payload?.grouped) throw new Error(payload?.error || l("Nie udało się wczytać feedu.", "Could not load the feed."));

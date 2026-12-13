@@ -19,6 +19,7 @@ import {
   confirmSourceDiscovery,
   dismissPortfolioSuggestion,
   resetPersonalization,
+  saveReaderConfiguration,
   saveReaderDigestSettings,
   saveReaderSource,
   saveReaderSourcePreset,
@@ -28,7 +29,7 @@ import {
 import { hasNvidiaSummaryConfig } from "@/lib/ai-summary";
 import { requireCurrentReader } from "@/lib/auth";
 import {
-  getReaderDigestSettings,
+  renderSettings,
   type ReaderDigestSettings,
 } from "@/lib/digest-settings";
 import { READER_FEEDS, normalizeReaderFeedId, readerFeedForCategory, type ReaderFeedId } from "@/lib/feed-categories";
@@ -189,7 +190,7 @@ type SourceFeed = {
   id: ReaderFeedId;
   label: string;
 };
-type SettingsTabId = "general" | "advanced" | "sources";
+type SettingsTabId = "configuration" | "general" | "advanced" | "sources";
 
 type SettingsPageProps = {
   searchParams?: Promise<{
@@ -213,6 +214,7 @@ const SETTINGS_TABS = [
   { id: "general", labels: ["Ogólne", "General"] },
   { id: "advanced", labels: ["Zaawansowane", "Advanced"] },
   { id: "sources", labels: ["Źródła", "Sources"] },
+  { id: "configuration", labels: ["Konfiguracja", "Configuration"] },
 ] as const;
 const SETTINGS_TAB_IDS = new Set<SettingsTabId>(SETTINGS_TABS.map((tab) => tab.id));
 
@@ -657,7 +659,7 @@ function SettingsTabs({
 }) {
   return (
     <nav
-      className="sticky top-3 z-20 grid grid-cols-3 gap-1 rounded-2xl border bg-background/90 p-1.5 shadow-sm backdrop-blur-xl"
+      className="sticky top-3 z-20 grid grid-cols-2 sm:grid-cols-4 gap-1 rounded-2xl border bg-background/90 p-1.5 shadow-sm backdrop-blur-xl"
       aria-label={localize(locale, "Sekcje ustawień", "Settings sections")}
     >
       {SETTINGS_TABS.map((tab) => {
@@ -666,6 +668,7 @@ function SettingsTabs({
         return (
           <Link
             key={tab.id}
+            aria-current={active ? "page" : undefined}
             className={cn(
               "inline-flex h-10 min-w-0 items-center justify-center rounded-xl px-2 text-sm font-medium transition-all duration-300 ease-out",
               active
@@ -739,7 +742,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
     prefer: normalizeKeywordGroupIds("prefer", rawSearchParams?.preferKeywordGroup),
   };
   const [savedSettings, sources, insights, sourceQuality, sourceSuggestions, autopilotGate, recommendationGate, discoveryResult] = await Promise.all([
-    getReaderDigestSettings(user.id),
+    renderSettings(user.id),
     getReaderSources(),
     getReaderFeedInsights(user.id),
     getSourceQualityInsights(user.id),
@@ -814,6 +817,44 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         activeTab={activeSettingsTab}
         locale={locale}
       />
+
+      {activeSettingsTab === "configuration" ? (
+        <Card className={SECTION_CARD_CLASS}>
+          <CardHeader className={SECTION_HEADER_CLASS}>
+            <CardTitle>{localize(locale, "Podsumowanie AI na stronie Dzisiaj", "AI summary on Today")}</CardTitle>
+            <CardDescription>
+              {localize(locale,
+                "Przy włączonym streamingu gotowy tekst pojawia się razem z wydaniem. Możesz czytać wiadomości, zanim podsumowanie się załaduje. Wybór dotyczy tylko Twojego konta.",
+                "Streaming delivers the saved summary with the edition. You can read stories while it loads. This setting applies only to your account.")}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className={SECTION_CONTENT_CLASS}>
+            <form action={saveReaderConfiguration} className="grid gap-4">
+              <label className="grid gap-2 text-sm font-medium">
+                {localize(locale, "Strumieniowe ładowanie podsumowania", "Summary streaming")}
+                <select name="streamBrief" className="h-11 w-full rounded-lg border bg-background px-3 sm:max-w-sm"
+                  defaultValue={savedSettings.streamBrief == null ? "default" : savedSettings.streamBrief ? "on" : "off"}>
+                  <option value="default">{process.env.READER_STREAM_BRIEF === "1"
+                    ? localize(locale, "Domyślne (włączone)", "Default (on)")
+                    : localize(locale, "Domyślne (wyłączone)", "Default (off)")}</option>
+                  <option value="on">{localize(locale, "Włączone", "On")}</option>
+                  <option value="off">{localize(locale, "Wyłączone", "Off")}</option>
+                </select>
+              </label>
+              <Button type="submit" className="sm:justify-self-start" size="lg">
+                <Save aria-hidden="true" />
+                {localize(locale, "Zapisz konfigurację", "Save configuration")}
+              </Button>
+              {rawStatus === "configuration-saved" && <p role="status" className="text-sm">
+                {localize(locale, "Zapisano konfigurację.", "Configuration saved.")}
+              </p>}
+              {rawStatus === "configuration-error" && <p role="alert" className="text-sm text-destructive">
+                {localize(locale, "Nie udało się zapisać konfiguracji. Spróbuj ponownie.", "Could not save configuration. Try again.")}
+              </p>}
+            </form>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {activeSettingsTab === "general" ? (
         <div className="settings-panel grid gap-4">

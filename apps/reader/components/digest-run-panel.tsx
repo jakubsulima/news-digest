@@ -30,7 +30,21 @@ type DigestRun = {
   briefJob?: { status: string; reason: string | null; completed_at: string | null } | null;
 };
 
+export type BriefRevision = { runId: string; completedAt: string };
+
+export function committedBrief(run: DigestRun | null): BriefRevision | null {
+  if (run?.pipelineVersion !== 2 || run.briefJob?.status !== "generated" || !run.briefJob.completed_at) return null;
+  if (
+    !["reader_publication", "ai_brief"].every((name) =>
+      run.stages.some((stage) => stage.stage_name === name && stage.status === "succeeded"),
+    )
+  )
+    return null;
+  return { runId: run.id, completedAt: run.briefJob.completed_at };
+}
+
 export type DigestRunPanelProps = {
+  onBriefReady?: (revision: BriefRevision) => void;
   heading?: ReactNode;
   failures?: string[];
   initialRun: DigestRun | null;
@@ -101,7 +115,7 @@ async function readApiPayload<T>(response: Response, fallbackError: string): Pro
   }
 }
 
-export function DigestRunPanel({ initialRun, retrySlot, storyCount, heading, failures }: DigestRunPanelProps) {
+export function DigestRunPanel({ initialRun, retrySlot, storyCount, heading, failures, onBriefReady }: DigestRunPanelProps) {
   const router = useRouter();
   const locale = useReaderLocale();
   const l = useLocalize();
@@ -136,7 +150,10 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount, heading, fai
 
   const refreshRun = useCallback(async () => {
     const response = await fetch("/api/digest-runs", { cache: "no-store" });
-    const payload = await readApiPayload<{ run?: DigestRun | null }>(response, l("Nie udało się odczytać stanu digestu.", "Could not read the digest status."));
+    const payload = await readApiPayload<{ run?: DigestRun | null }>(
+      response,
+      l("Nie udało się odczytać stanu digestu.", "Could not read the digest status."),
+    );
 
     if (!response.ok || !payload.ok) {
       throw new Error(payload.error || l("Nie udało się odczytać stanu digestu.", "Could not read the digest status."));
@@ -150,20 +167,32 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount, heading, fai
 
     setRun(nextRun);
 
-    const ready=nextRun?.stages.some(s=>s.stage_name==="reader_publication" && s.status==="succeeded");
-    if (ready && nextRun && published.current!==nextRun.id) {
-      published.current=nextRun.id;
+    const ready = nextRun?.stages.some((s) => s.stage_name === "reader_publication" && s.status === "succeeded");
+    const revision = committedBrief(nextRun);
+    const publishing = ready && nextRun && published.current !== nextRun.id;
+    // Failed and cancelled runs take the full refresh path below, including their retry UI.
+    const committed = revision && !publishing && (!terminalRefreshKey || nextRun?.status === "succeeded");
+    if (committed) onBriefReady?.(revision);
+    if (publishing) {
+      published.current = nextRun.id;
       if (!terminalRefreshKey) router.refresh();
     }
     if (terminalRefreshKey && refreshedTerminalRunRef.current !== terminalRefreshKey) {
       refreshedTerminalRunRef.current = terminalRefreshKey;
-      if(nextRun?.briefJob?.status==="generated" && ready && initialRun?.id===nextRun.id && initialRun.stages.some(s=>s.stage_name==="reader_publication"&&s.status==="succeeded")){
+      if (onBriefReady && committed) return nextRun;
+      if (
+        !onBriefReady &&
+        nextRun?.briefJob?.status === "generated" &&
+        ready &&
+        initialRun?.id === nextRun.id &&
+        initialRun.stages.some((s) => s.stage_name === "reader_publication" && s.status === "succeeded")
+      ) {
         window.dispatchEvent(new Event("reader-brief-ready"));
-      }else router.refresh();
+      } else router.refresh();
     }
 
     return nextRun;
-  }, [l, router,initialRun]);
+  }, [l, router, initialRun, onBriefReady]);
 
   const advanceRun = useCallback(async () => {
     if (isAdvancingRef.current) {
