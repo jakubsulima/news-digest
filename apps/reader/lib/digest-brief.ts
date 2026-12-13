@@ -207,7 +207,7 @@ function parseWatchlist(value: Json): DigestBriefWatchItem[] {
   });
 }
 
-export function fallbackDigestBriefFromNews(items: DigestBriefFallbackArticle[]): DigestBrief | null {
+export function fallbackDigestBriefFromNews(items: DigestBriefFallbackArticle[], locale: "en" | "pl" = "pl"): DigestBrief | null {
   const digestDate = items.map(item => item.digestDate).sort().at(-1);
   if (!digestDate) return null;
   const articles = items.filter(item => item.digestDate === digestDate).map((item, index) => ({
@@ -215,7 +215,8 @@ export function fallbackDigestBriefFromNews(items: DigestBriefFallbackArticle[])
     importanceScore: 0, publishedAt: null, sourceCount: 1, evidence: {},
     whyInteresting: item.preview?.whyItMatters || item.whyInteresting,
   }));
-  const result = materializeBrief(fallbackDigestBrief(articles), {
+  const result = materializeBrief(fallbackDigestBrief(articles, locale), {
+    locale,
     articles, interestProfile: { feedTargets: {}, preferredKeywords: [] },
     omitted: { insufficientEvidence: 0, overLimit: 0 }, promptVersion: DIGEST_BRIEF_PROMPT_VERSION, version: 1,
   });
@@ -229,13 +230,13 @@ export function fallbackDigestBriefFromNews(items: DigestBriefFallbackArticle[])
 }
 
 export async function getLatestDigestBrief(userId: string, version?: string): Promise<{
-  brief: DigestBrief;
+  brief: LocalizedDigestBrief;
   interactionsByNewsItemId: Record<string, NewsItemInteractions>;
 } | null> {
   const supabase = createSupabaseAdminClient();
   const query = supabase
     .from("digest_summaries")
-    .select("generation_kind, generation_reason, created_at, digest_run_id, coverage_note, digest_date, highlights, reading_time_minutes, sections, summary, watchlist")
+    .select("prompt_version, generation_kind, generation_reason, created_at, digest_run_id, coverage_note, digest_date, highlights, reading_time_minutes, sections, summary, watchlist")
   const { data, error } = await (version ? query.eq("digest_run_id",version).eq("generation_kind","ai") : query)
     .order("digest_date", { ascending: false })
     .order("created_at", { ascending: false })
@@ -328,6 +329,7 @@ export async function getLatestDigestBrief(userId: string, version?: string): Pr
   return {
     brief: {
       scope,coverageNote,
+      locale: data.prompt_version?.endsWith("-en") ? "en" : "pl",
       digestDate: data.digest_date,
       generationKind: data.generation_kind,
       generationReason: data.generation_reason,

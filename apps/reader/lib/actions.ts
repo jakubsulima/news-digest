@@ -1,5 +1,7 @@
 "use server";
 
+import { createSupabaseAdminClient } from "./supabase";
+import type { ReaderLocale } from "./reader-locale";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
@@ -199,4 +201,13 @@ export async function confirmSourceDiscovery(formData: FormData) {
     status = "source-discovery-failed";
   }
   sourceSettingsRedirect(status, formData);
+}
+
+export async function saveReaderLocale(locale: ReaderLocale) {
+  const user = await requireCurrentReader();
+  if (locale !== "en" && locale !== "pl") return false;
+  const { error } = await createSupabaseAdminClient()
+    .from("reader_digest_settings")
+    .upsert({ user_id: user.id, reader_locale: locale }, { onConflict: "user_id" });
+  return !error;
 }

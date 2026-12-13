@@ -68,6 +68,7 @@ const publication = (row, i, at) => ({
   title: row.title,
   summary: row.summary,
   source: row.source,
+  language: "pl",
   limited: false,
   sources: [row.source],
   card: row,
@@ -77,6 +78,7 @@ const ledger = [
   ...rows.slice(0, 18).map((r, i) => publication(r, i, early)),
   ...rows.slice(11, 25).map((r, i) => publication(r, i, stamp)),
 ];
+let readerLocale = "pl";
 let wholeDay = false,
   firstVisit = false,
   failed = false,
@@ -120,6 +122,21 @@ const server = http.createServer((req, res) => {
   else if (t === "digest_summaries") data = generated ? [summary] : [];
   else if (t === "source_run_observations") data = [{ source_name: "Nieczynny kanał" }];
   else if (t === "reader_item_states") data = [{ news_item_id: rows[500].id, saved_at: stamp }];
+  else if (t === "reader_digest_settings") {
+    if (req.method === "POST") {
+      let body = "";
+      req.on("data", chunk => { body += chunk; });
+      req.on("end", () => {
+        const update = JSON.parse(body);
+        assert.equal(update.user_id, user.id);
+        readerLocale = update.reader_locale;
+        res.end("[]");
+      });
+      return;
+    }
+    data = [{ reader_locale: readerLocale, feed_targets: {}, source_category_minimums: {},
+      publish_top_n: 25, summary_max_chars: 700, minimum_importance_score: 55, source_budget: 30, source_probe_count: 2 }];
+  }
   else if (t === "reader_profiles")
     data = [{ last_today_at: firstVisit ? null : early, last_feed_visited_at: "2026-12-09T01:00:00Z" }];
   if (url.pathname.startsWith("/rest")) calls.push(t + "=" + data.length);
@@ -137,7 +154,7 @@ server.listen(54321, "127.0.0.1", async () => {
     await page.goto(url);
     await page.locator("#email").fill(user.email);
     await page.locator("#password").fill("local-fixture");
-    await page.getByRole("button", { name: "Zaloguj się" }).click();
+    await page.getByRole("button", { name: "Sign in" }).click();
     await page.waitForURL(url, { timeout: 5000 }).catch(() => {});
     const times = [],
       sizes = [];
@@ -222,15 +239,19 @@ server.listen(54321, "127.0.0.1", async () => {
       for (const width of [320, 390, 1280]) {
         await page.setViewportSize({ width, height: 844 });
         for (const locale of ["en", "pl"]) {
-          await page.context().addCookies([{ url, name: "reader-locale", value: locale }]);
+          readerLocale = locale;
           await page.goto(url);
-          await page.getByText(rows[2].title, { exact: true }).first().waitFor();
-          await lead.waitFor();
-          await page.getByRole("heading", { name: locale === "pl" ? "Podsumowanie dnia" : "Daily summary" }).waitFor();
-          await cards
-            .first()
-            .getByText(locale === "pl" ? highlights[0].whatHappened : fact, { exact: true })
-            .waitFor();
+          if (locale === "en") {
+            await page.getByText("This edition has no English summary.").waitFor();
+            assert.equal(await lead.count(), 0);
+            await cards.first().getByText(/Show original/).waitFor();
+            assert.equal(await cards.getByText(fact, { exact: true }).count(), 0);
+          } else {
+            await page.getByText(rows[2].title, { exact: true }).first().waitFor();
+            await lead.waitFor();
+            await page.getByRole("heading", { name: "Podsumowanie dnia" }).waitFor();
+            await cards.first().getByText(highlights[0].whatHappened, { exact: true }).waitFor();
+          }
           const impact = cards.first().getByText(highlights[0].whyItMatters, { exact: true });
           assert.equal(await impact.count(), locale === "pl" ? 1 : 0);
           if (locale === "pl" && width === 390) {
@@ -253,6 +274,30 @@ server.listen(54321, "127.0.0.1", async () => {
           );
         }
       }
+      await page.goto(url + "settings?settingsTab=general");
+      await page.getByRole("button", { name: /English EN/ }).click();
+      await page.getByText("Appearance and language").waitFor();
+      assert.equal(readerLocale, "en");
+      const originalSummary = { ...summary };
+      const originalStory = { ...ledger[0] };
+      Object.assign(ledger[0], { language: "en", title: "Publishers change their plans", summary: "The new rates start in March." });
+      Object.assign(summary, { prompt_version: "digest-brief-luna-v4-en", summary: "Publishers have announced new rates.",
+        highlights: [{ ...highlights[0], title: ledger[0].title, whatHappened: ledger[0].summary, whyItMatters: "The change affects business accounts." }],
+        sections: [] });
+      await page.goto(url);
+      await page.getByRole("heading", { name: "Daily summary" }).waitFor();
+      await page.getByText(summary.summary, { exact: true }).waitFor();
+      await cards.first().getByText(ledger[0].title, { exact: true }).waitFor();
+      await cards.first().getByText(ledger[0].summary, { exact: true }).waitFor();
+      await page.goto(url + "settings?settingsTab=general");
+      await page.getByRole("button", { name: /Polski PL/ }).click();
+      await page.getByText("Wygląd i język").waitFor();
+      assert.equal(readerLocale, "pl");
+      delete summary.prompt_version;
+      Object.assign(summary, originalSummary);
+      Object.assign(ledger[0], originalStory);
+      await page.goto(url);
+      await lead.waitFor();
       // Mock only the operator API. A real server render and cursor read follow publication.
       const publicationTimes = [];
       let added, release;

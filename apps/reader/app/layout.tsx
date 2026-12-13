@@ -6,15 +6,18 @@ import { getReaderLocale } from "@/lib/reader-locale-server";
 
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "Daily News Digest",
-  description: "Private news reader",
-  appleWebApp: {
-    capable: true,
-    title: "News Digest",
-    statusBarStyle: "default",
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const english = (await getReaderLocale()) === "en";
+  return {
+    title: english ? "Daily News Digest" : "Przegląd dnia",
+    description: english ? "Private news reader" : "Prywatny czytnik wiadomości",
+    appleWebApp: {
+      capable: true,
+      title: english ? "News Digest" : "Przegląd dnia",
+      statusBarStyle: "default",
+    },
+  };
+}
 
 export const viewport: Viewport = {
   width: "device-width",

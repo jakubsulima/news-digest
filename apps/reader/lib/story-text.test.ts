@@ -33,3 +33,9 @@ it("uses the Polish briefing before an untranslated preview only for unrestricte
     title: item.title, description: item.summary, impact: "",
   });
 });
+
+it("does not put the original description below a translated headline", () => {
+  const source = { ...translation, language: "pl", limited: false };
+  expect(storyPreview(source, { title: item.title, summary: "" }, undefined, "", "", "en").description).toBe("");
+  expect(storyPreview(source, { title: item.title, summary: "" }, undefined, item.summary, "", "en").description).toBe(item.summary);
+});

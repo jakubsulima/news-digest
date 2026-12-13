@@ -31,17 +31,19 @@ function useFeedLabel() {
   return (id: string) => l(READER_FEEDS.find((f) => f.id === id)?.label ?? id, feedLabels[id] ?? id);
 }
 
-function previewFor(item: Item, pl: boolean, brief?: import("@/lib/digest-brief").DigestBrief) {
-  const translated = pl ? item.translation : null;
+function previewFor(item: Item, locale: "en" | "pl", brief?: import("@/lib/digest-brief").DigestBrief) {
   const matches = (ref: { publicationId?: string; newsItemId: string; source: string; title: string }) =>
     ref.publicationId === item.digest_run_id && ref.newsItemId === item.news_item_id &&
     ref.source === item.source && ref.title === item.title;
-  const highlight = pl ? brief?.highlights.find(matches) : undefined;
-  const paragraph = pl && !translated?.summary && item.language === "en" && !item.limited
-    ? brief?.sections.flatMap((section) => section.paragraphs)
-        .find((p) => p.references.length === 1 && matches(p.references[0]))?.text
-    : undefined;
-  return storyPreview(item, translated, highlight, paragraph ?? "", brief?.summary ?? "");
+  const section = !item.limited && brief?.sections.find(s =>
+    s.paragraphs.length === 1 && s.paragraphs[0].references.length === 1 && matches(s.paragraphs[0].references[0]));
+  const translation = item.translation?.locale === locale ? item.translation : null;
+  const localized = translation ?? (section && item.language !== locale
+    ? { title: section.title, summary: "" } : null);
+  const original = !localized && item.language !== locale;
+  const highlight = !original ? brief?.highlights.find(matches) : undefined;
+  const preview = storyPreview(item, localized, highlight, section ? section.paragraphs[0].text : "", brief?.summary ?? "", locale);
+  return { ...preview, original };
 }
 
 function Story({
@@ -57,7 +59,7 @@ function Story({
   showChange: boolean;
   open: boolean;
   onToggle: () => void;
-  preview: ReturnType<typeof storyPreview>;
+  preview: ReturnType<typeof previewFor>;
   inlineImpact: boolean;
   onPatch: (value: Partial<Item>) => void;
 }) {
@@ -140,8 +142,8 @@ function Story({
       </div>
     );
   }
-  const pl = useReaderLocale() === "pl";
-  const translated = pl ? item.translation : null;
+  const locale = useReaderLocale();
+  const translated = item.translation?.locale === locale;
   const { title, description, impact } = preview;
   const saveLabel = item.saved ? l("Usuń zakładkę", "Remove bookmark") : l("Zapisz", "Save");
   const change = {
@@ -164,8 +166,12 @@ function Story({
           aria-expanded={open}
           onClick={onToggle}
         >
-          <span className="font-semibold leading-snug md:text-lg">{title}</span>
-          {description && (
+          <span className="font-semibold leading-snug md:text-lg">
+            {preview.original ? item.source + " · " + (item.translating
+              ? l("Trwa tłumaczenie", "Translation pending")
+              : l("Pokaż oryginał", "Show original")) : title}
+          </span>
+          {!preview.original && description && (
             <span className="text-[0.9375rem] leading-snug md:text-base">
               <span>{description}</span>
               {inlineImpact && <> <span className="font-medium text-primary">{impact}</span></>}
@@ -200,13 +206,13 @@ function Story({
         <div className="mt-3 grid gap-3 rounded-xl bg-muted/40 p-3">
           {impact && !inlineImpact && <p>{impact}</p>}
           {translatedContext && <p>{translatedContext}</p>}
-          {translated && current.title !== title && <strong lang={item.language}>{current.title}</strong>}
-          {pl && item.language === "en" && !translated && description === item.summary && (
-            <p className="text-sm text-muted-foreground">
-              {item.translating ? "Polski opis w przygotowaniu" : "Opis niedostępny"}
-            </p>
-          )}
-          {context && <p lang={item.language}>{context}</p>}
+          {item.language !== locale ? (
+            <details open={preview.original}>
+              <summary className="cursor-pointer">{l("Oryginał", "Original article")}</summary>
+              <strong lang={item.language}>{current.title}</strong>
+              <p lang={item.language}>{current.summary}</p>
+            </details>
+          ) : context && <p>{context}</p>}
           {detail?.previous && (
             <details>
               <summary className="cursor-pointer">
@@ -393,8 +399,8 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
       if (!c.signal.aborted) setBusy(false);
     }
   }
-  const edition = brief?.brief.digestRunId === version ? brief.brief : undefined;
-  const previews = page.items.map((item) => previewFor(item, locale === "pl", edition));
+  const edition = brief?.brief.digestRunId === version && brief.brief.locale === locale ? brief.brief : undefined;
+  const previews = page.items.map((item) => previewFor(item, locale, edition));
   const featured = page.featured ? Math.min(3, page.items.length) : 0;
   const render = (i: Item, index: number) => {
     const preview = previews[index];
@@ -512,14 +518,16 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
             <h2 id="top-stories" className="text-sm font-bold uppercase tracking-wider">{l("Najważniejsze", "Top stories")}</h2>
             {page.items.slice(0, featured).map(render)}
           </div>
-          {brief?.brief.digestRunId === version ? (
+          {edition && brief ? (
             <TodayBrief {...brief} total={page.dayTotal} />
           ) : (
             <p role="status" className="my-4 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
               {checked !== version ||
               (panel.initialRun?.id === version && ["running", "queued"].includes(panel.initialRun.status))
                 ? l("Podsumowanie w przygotowaniu.", "Preparing summary.")
-                : l("Brak podsumowania tego wydania.", "No summary for this edition.")}
+                : brief?.brief.digestRunId === version
+                  ? l("To wydanie nie ma polskiego podsumowania.", "This edition has no English summary.")
+                  : l("Brak podsumowania tego wydania.", "No summary for this edition.")}
             </p>
           )}
         </section>

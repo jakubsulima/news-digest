@@ -15,7 +15,7 @@ export const runAiBriefStage: StageRunner = async ({ digestRunId, stage, deadlin
   const input = job.input_payload as unknown as BriefInput;
   const leaseToken = stage.lease_token;
   if (!leaseToken) throw new Error("AI stage has no lease token.");
-  const fallback = materializeBrief(fallbackDigestBrief(input.articles), input);
+  const fallback = materializeBrief(fallbackDigestBrief(input.articles, input.locale), input);
 
   if (job.status === "skipped" || job.status === "fallback") {
     return { aiBrief: { brief: fallback, kind: "fallback", reason: job.reason || "skipped" } };
@@ -44,7 +44,7 @@ export const runAiBriefStage: StageRunner = async ({ digestRunId, stage, deadlin
     : undefined;
   const generation = input.version === 2 && input.provider === "openai"
     ? await generateDigestBriefWithLuna({ input, repairInstructions, attempt, previousErrorCode: job.last_error_code, timeoutMs: Math.min(60_000, remainingMs) })
-    : await generateDigestBriefWithNvidia({ articles: input.articles, attempt, repairInstructions: job.validation_report ? JSON.stringify(job.validation_report) : undefined, interestProfile: input.interestProfile, timeoutMs: Math.min(60_000, remainingMs) });
+    : await generateDigestBriefWithNvidia({ locale: input.locale, articles: input.articles, attempt, repairInstructions: job.validation_report ? JSON.stringify(job.validation_report) : undefined, interestProfile: input.interestProfile, timeoutMs: Math.min(60_000, remainingMs) });
 
   const report = generation.validationReport ?? { valid: false, hardErrors: [generation.errorCode || "generation_failed"], warnings: [] };
   const providerMetrics = "metrics" in generation && generation.metrics ? generation.metrics : {};

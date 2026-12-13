@@ -5,7 +5,7 @@ export type ReaderLocale = (typeof READER_LOCALES)[number];
 export const READER_LOCALE_COOKIE = "reader-locale";
 
 export function normalizeReaderLocale(value: string | null | undefined): ReaderLocale {
-  return value === "en" ? "en" : "pl";
+  return value === "pl" ? "pl" : "en";
 }
 
 export function localeTag(locale: ReaderLocale) {

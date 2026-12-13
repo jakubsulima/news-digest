@@ -67,6 +67,11 @@ it("does not promote a proposal to law or accept an unsupported figure", () => {
   expect(
     validateDescription({ ...original, quote: "A different quote that is not in this text" }, material),
   ).toBeNull();
+  expect(cardJob("a", material, "en").key).not.toBe(cardJob("a", material, "pl").key);
+  const polish = { ...material, text: original.summary };
+  const english = { title: "Commission proposal", summary: material.text, quote: polish.text };
+  expect(validateDescription(english, polish, "en")).toBeTruthy();
+  expect(validateDescription({ ...english, title: "Parliament passed the bill" }, polish, "en")).toBeNull();
   expect(cardJob("a", material).key).toBe(cardJob("a", { ...material }).key);
   expect(cardJob("a", material).key).not.toBe(cardJob("b", material).key);
 });

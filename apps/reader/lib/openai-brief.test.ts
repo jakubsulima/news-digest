@@ -274,3 +274,15 @@ it("never publishes filtered output or a partial response even when its JSON is 
   }) }));
   expect(await generateDigestBriefWithLuna({ input, timeoutMs: 5000 })).toMatchObject({ status: "terminal_failure", errorCode: "openai_content_filter" });
 });
+
+it("uses the frozen language for both prompt parts and repairs", async () => {
+  const request = vi.fn().mockResolvedValue({ ok: false, status: 500 });
+  vi.stubGlobal("fetch", request);
+  for (const locale of ["en", "pl"] as const) {
+    await generateDigestBriefWithLuna({ input: { ...input, locale }, timeoutMs: 5000, repairInstructions: "test-error" });
+    const body = JSON.parse(request.mock.calls.at(-1)![1].body);
+    expect(body.instructions).toContain(locale === "en" ? "clear English" : "po polsku");
+    expect(body.input).toContain(locale === "en" ? "Prepare a full briefing" : "Przygotuj pełny briefing");
+    expect(body.input).toContain("test-error");
+  }
+});

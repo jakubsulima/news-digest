@@ -1,11 +1,12 @@
 import "server-only";
+import { cache } from "react";
 
 import { redirect } from "next/navigation";
 
 import { hasReaderRuntimeConfig, isAllowedReaderEmail } from "./env";
 import { createSupabaseServerClient } from "./supabase";
 
-export async function getCurrentReader() {
+export const getCurrentReader = cache(async function getCurrentReader() {
   if (!hasReaderRuntimeConfig()) {
     return null;
   }
@@ -20,7 +21,7 @@ export async function getCurrentReader() {
   }
 
   return user;
-}
+});
 
 export async function requireCurrentReader() {
   const user = await getCurrentReader();
