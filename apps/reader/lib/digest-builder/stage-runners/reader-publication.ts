@@ -1,4 +1,5 @@
 import "server-only";
+import { timed } from "../../reader-timing";
 
 import type { Database, Json } from "../../database.types";
 import {cardJob,budget} from "../../card-descriptions";
@@ -403,7 +404,7 @@ export const runReaderPublicationStage: StageRunner = async ({ digestRunId, stag
       useAiSummaries: settings.useAiSummaries,
     },
   };
-  const { data: committed, error: commitError } = await supabase.rpc("commit_reader_publication", {
+  const { data: committed, error: commitError } = await timed("digest.publication", supabase.rpc("commit_reader_publication", {
     p_run: digestRunId,
     p_stage: stage.id,
     p_attempt: stage.attempt_count,
@@ -412,7 +413,7 @@ export const runReaderPublicationStage: StageRunner = async ({ digestRunId, stag
     p_job: job,
     p_summary: summary,
     p_metrics: metrics,
-  });
+  }));
   if (commitError || !committed) throw commitError || new Error("Publication lease lost.");
   return { metrics, committed: true };
 };

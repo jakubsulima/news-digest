@@ -8,8 +8,8 @@ import { useLocalize } from "@/components/reader-locale-provider";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { READER_FEEDS, type ReaderFeedId } from "@/lib/feed-categories";
-import type { ReaderFeedPage } from "@/lib/reader-feed";
-import { FEED_PERIODS, FEED_SORTS, type FeedPeriod, type FeedSort, type RankedNewsItem } from "@/lib/reader-feed-ranking";
+import type { ReaderFeedPage, ReaderListItem } from "@/lib/reader-feed";
+import { FEED_PERIODS, FEED_SORTS, type FeedPeriod, type FeedSort } from "@/lib/reader-feed-ranking";
 import { READER_VIEWS, type ReaderViewId } from "@/lib/reader-feed-filters";
 import type { FeedbackReason, FeedbackSentiment } from "@/lib/reader-feedback";
 import {
@@ -21,6 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 
 type NewsFeedProps = {
+  deferCards: boolean;
   account:string;
   initialFeed: ReaderFeedId;
   initialPage: ReaderFeedPage;
@@ -41,7 +42,10 @@ type StoredFeedState = {
   href: string;
   moreExpanded: boolean;
   account:string;
-  loaded:number;
+  context: Pick<ReaderFeedPage, "rankedAt" | "rankingContextId" | "previousVisitAt">;
+  cursors: string[];
+  exposed: string[];
+  anchor?: { id: string; top: number; index: number };
   scrollY: number;
   selection: FeedSelection;
 };
@@ -80,7 +84,7 @@ function pageItems(page: ReaderFeedPage) {
   return [page.grouped.top, page.grouped.actionable, page.grouped.worthKnowing, page.grouped.more].flat();
 }
 
-function sourceAttributionMetadata(item: RankedNewsItem, openedUrl = item.sourceUrl) {
+function sourceAttributionMetadata(item: ReaderListItem, openedUrl = item.sourceUrl) {
   const source = item.sourceVariants.find((variant) => variant.url === openedUrl)
     || item.sourceVariants.find((variant) => variant.url === item.sourceUrl)
     || item.sourceVariants[0];
@@ -97,7 +101,8 @@ function readStoredFeedState(href: string): StoredFeedState | null {
       && typeof parsed.filtersOpen === "boolean"
       && typeof parsed.moreExpanded === "boolean"
       && typeof parsed.scrollY === "number"
-      && typeof parsed.loaded==="number"
+      && Array.isArray(parsed.cursors) && parsed.cursors.every(value => typeof value === "string")
+      && Array.isArray(parsed.exposed) && parsed.context?.rankingContextId
       && Boolean(parsed.selection)
       ? parsed as StoredFeedState
       : null;
@@ -133,6 +138,7 @@ function sendEvents(events: Array<Record<string, unknown>>) {
 }
 
 export function NewsFeed({
+  deferCards,
   account,
   initialFeed,
   initialPage,
@@ -148,13 +154,27 @@ export function NewsFeed({
     view: initialView,
   });
   const [page, setPage] = useState(initialPage);
+  const [expandedList, setExpandedList] = useState(!deferCards);
+  const boundary = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const node = boundary.current;
+    if (!node || expandedList) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setExpandedList(true);
+    }, { rootMargin: "900px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [page, expandedList]);
   const [isLoading, setIsLoading] = useState(false);
   const [isMarkingRead, setIsMarkingRead] = useState(false);
   const [moreExpanded, setMoreExpanded] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [canPersist, setCanPersist] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const restore=useRef<{count:number;y:number}|null>(null);
+  const restore = useRef<StoredFeedState["anchor"]>(undefined);
+  const cursors = useRef<string[]>([]);
+  const [windowStart, setWindowStart] = useState(0);
+  const context = { rankedAt: page.rankedAt, rankingContextId: page.rankingContextId, previousVisitAt: page.previousVisitAt };
   const abortRef = useRef<AbortController | null>(null);
   const canPersistRef = useRef(false);
   const isLeavingRef = useRef(false);
@@ -162,13 +182,14 @@ export function NewsFeed({
   const exposedRecommendationsRef = useRef<Set<string>>(new Set());
   const didRecordVisitRef = useRef(false);
   const items = useMemo(() => pageItems(page), [page]);
-  const visibleUnreadItems = (moreExpanded ? items : items.slice(0,items.length-page.grouped.more.length)).filter((item) => !item.readAt && !item.archivedAt);
+  const visibleItems = moreExpanded ? items : items.slice(0, items.length - page.grouped.more.length);
+  const visibleUnreadItems = (expandedList ? visibleItems : visibleItems.slice(0,10)).filter((item) => !item.readAt && !item.archivedAt);
   const currentListHref = newsListHref(selection);
   const stateRef = useRef<StoredFeedState>({
     filtersOpen,
     href: currentListHref,
     moreExpanded,
-    account,loaded:items.length,
+    account, context, cursors: cursors.current, exposed: [...exposedRecommendationsRef.current],
     scrollY: 0,
     selection,
   });
@@ -176,7 +197,7 @@ export function NewsFeed({
     filtersOpen,
     href: currentListHref,
     moreExpanded,
-    account,loaded:items.length,
+    account, context, cursors: cursors.current, exposed: [...exposedRecommendationsRef.current],
     scrollY: typeof window === "undefined" ? 0 : window.scrollY,
     selection,
   };
@@ -197,8 +218,15 @@ export function NewsFeed({
     const stored=saved?.account===account?saved:null;
 
     if (stored) {
-      setSelection(stored.selection);
-      if(stored.loaded>items.length) restore.current={count:stored.loaded,y:stored.scrollY};
+      if (stored.anchor || stored.scrollY) setExpandedList(true);
+      restore.current = stored.anchor;
+      const index = stored.anchor?.index ?? 0;
+      const cursor = stored.cursors[index - 1];
+      if (cursor) {
+        exposedRecommendationsRef.current = new Set(stored.exposed);
+        cursors.current = stored.cursors.slice(0, index);
+        void loadFeed(selection, cursor, false, stored.context, index);
+      }
       setMoreExpanded(stored.moreExpanded);
       setFiltersOpen(stored.filtersOpen);
     }
@@ -206,7 +234,7 @@ export function NewsFeed({
     let secondFrame: number | null = null;
     const firstFrame = window.requestAnimationFrame(() => {
       secondFrame = window.requestAnimationFrame(() => {
-        if (stored?.scrollY) window.scrollTo({ top: stored.scrollY });
+        if (!stored?.anchor && stored?.scrollY) window.scrollTo({ top: stored.scrollY });
         canPersistRef.current = true;
         setCanPersist(true);
       });
@@ -221,12 +249,14 @@ export function NewsFeed({
 
   useEffect(() => {
     if (!canPersist) return;
-    if(restore.current){
-      if(page.nextCursor && items.length<restore.current.count && !error){
-        if(!isLoading)void loadFeed(selection,page.nextCursor,true);
-        return;
-      }
-      window.scrollTo(0,restore.current.y);restore.current=null;
+    if (isLoading) return;
+    if (restore.current) {
+      const { id, top } = restore.current;
+      restore.current = undefined;
+      const target = Array.from(document.querySelectorAll<HTMLElement>("[data-news-id]"))
+        .find(node => node.dataset.newsId === id);
+      if (target) window.scrollBy(0, target.getBoundingClientRect().top - top);
+      else window.scrollTo(0, 0);
     }
     storeFeedState({ ...stateRef.current, scrollY: window.scrollY });
   }, [canPersist, filtersOpen, moreExpanded, page, selection,isLoading,error]);
@@ -247,7 +277,11 @@ export function NewsFeed({
       if (targetUrl.origin !== window.location.origin || targetUrl.href === window.location.href) return;
 
       isLeavingRef.current = true;
-      const state = { ...stateRef.current, scrollY: window.scrollY };
+      const card = anchor.closest<HTMLElement>("[data-news-id]") ??
+        Array.from(document.querySelectorAll<HTMLElement>("[data-news-id]")).find(node => node.getBoundingClientRect().bottom > 0);
+      const state = { ...stateRef.current, scrollY: window.scrollY, exposed: [...exposedRecommendationsRef.current],
+        anchor: card ? { id: card.dataset.newsId!, top: card.getBoundingClientRect().top,
+          index: Math.floor(Number(card.dataset.position) / 20) } : undefined };
       stateRef.current = state;
       storeFeedState(state);
     }
@@ -272,7 +306,7 @@ export function NewsFeed({
     rememberNewsListHref(href);
   }
 
-  async function loadFeed(next: FeedSelection, cursor: string | null = null, append = false) {
+  async function loadFeed(next: FeedSelection, cursor: string | null = null, append = false, source = context, index = 0) {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -287,26 +321,37 @@ export function NewsFeed({
         view: next.view,
       });
       if (cursor) params.set("cursor", cursor);
-      if (cursor) params.set("rankedAt", page.rankedAt);
-      if (cursor) params.set("rankingContextId", page.rankingContextId);
-      params.set("since", initialPage.previousVisitAt ?? "");
+      if (cursor) params.set("rankedAt", source.rankedAt);
+      if (cursor) params.set("rankingContextId", source.rankingContextId);
+      params.set("since", source.previousVisitAt ?? "");
       const response = await fetch(`/api/news-feed?${params}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (response.status === 409 && cursor) {
+        restore.current = undefined;
+        void loadFeed(next, null, false, source);
+        return;
+      }
       const payload = (await response.json().catch(() => null)) as ReaderFeedPage & { error?: string };
       if (!response.ok || !payload?.grouped) throw new Error(payload?.error || l("Nie udało się wczytać feedu.", "Could not load the feed."));
 
       if(controller.signal.aborted)return;
       if (append) {
-        const appendedItems = pageItems(payload);
+        if (cursor) cursors.current = [...cursors.current, cursor];
+        const ids = new Set(items.map(item => item.id));
+        const appendedItems = pageItems(payload).filter(item => !ids.has(item.id));
         setPage((current) => ({
           ...payload,
           grouped: selection.sort==="latest"?{...current.grouped,top:[...current.grouped.top,...appendedItems]}:{ ...current.grouped, more: [...current.grouped.more, ...appendedItems] },
         }));
         setMoreExpanded(true);
       } else {
+        cursors.current = cursors.current.slice(0, index);
+        setWindowStart(index);
         setPage(payload);
         setSelection(next);
         writeUrl(next);
-        setMoreExpanded(false);
+        setMoreExpanded(index > 0);
+        if (!restore.current && windowStart > 0) window.scrollTo(0,0);
       }
     } catch (loadError) {
       if (loadError instanceof DOMException && loadError.name === "AbortError") return;
@@ -317,11 +362,12 @@ export function NewsFeed({
   }
 
   function changeSelection(patch: Partial<FeedSelection>) {
+    restore.current = undefined;
     const next = { ...selection, ...patch };
     void loadFeed(next);
   }
 
-  function updateItem(itemId: string, updater: (item: RankedNewsItem) => RankedNewsItem) {
+  function updateItem(itemId: string, updater: (item: ReaderListItem) => ReaderListItem) {
     setPage((current) => ({
       ...current,
       grouped: Object.fromEntries(
@@ -335,7 +381,7 @@ export function NewsFeed({
 
   function trackInteraction(
     eventType: string,
-    item: RankedNewsItem,
+    item: ReaderListItem,
     rank: number,
     metadata?: Record<string, unknown>,
     interactionOrigin: "direct" | "bulk" | "automatic" = "direct",
@@ -363,8 +409,8 @@ export function NewsFeed({
     void sendEvents([event]);
   }
 
-  function trackExposure(item: RankedNewsItem, rank: number) {
-    if (!item.storyClusterId) return;
+  function trackExposure(item: ReaderListItem, rank: number) {
+    if (!item.storyClusterId || restore.current) return;
     const key = `${page.rankingContextId}:${item.storyClusterId}`;
     if (exposedRecommendationsRef.current.has(key)) return;
     exposedRecommendationsRef.current.add(key);
@@ -373,7 +419,7 @@ export function NewsFeed({
 
   function updateItemState(
     itemId: string,
-    state: Pick<RankedNewsItem, "archivedAt" | "readAt" | "savedAt">,
+    state: Pick<ReaderListItem, "archivedAt" | "readAt" | "savedAt">,
   ) {
     const previous = items.find((item) => item.id === itemId);
     updateItem(itemId, (item) => ({ ...item, ...state }));
@@ -430,7 +476,11 @@ export function NewsFeed({
   }
 
   const moreItems = moreExpanded ? page.grouped.more : [];
-  const actionableOffset = page.grouped.top.length;
+  function visibleGroup(group: ReaderListItem[], offset: number) {
+    return expandedList ? group : group.slice(0, Math.max(0, 10 - offset));
+  }
+  const rankStart = windowStart * 20;
+  const actionableOffset = rankStart + page.grouped.top.length;
   const worthOffset = actionableOffset + page.grouped.actionable.length;
   const moreOffset = worthOffset + page.grouped.worthKnowing.length;
 
@@ -534,20 +584,29 @@ export function NewsFeed({
         ) : null}
       </section>
 
+      {windowStart > 0 && <Button type="button" disabled={isLoading} variant="outline"
+        onClick={() => void loadFeed(selection, cursors.current[windowStart - 2] ?? null, false, context, windowStart - 1)}>
+        {l("Wczytaj poprzednie", "Load previous")}
+      </Button>}
       <p role="status" className="text-sm text-muted-foreground">{l("Pokazano","Showing")} {items.length} {l("z","of")} {page.totalCount}</p>
       <div className={cn("grid gap-4 transition-opacity", isLoading && "pointer-events-none opacity-60")}>
         {items.length ? (
           <>
-            <NewsFeedSection exposureContextId={page.rankingContextId} label={selection.sort==="latest"?l("Najnowsze","Latest"):l("Najważniejsze", "Top stories")} items={page.grouped.top} rankOffset={0} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
-            <NewsFeedSection exposureContextId={page.rankingContextId} label={l("Do działania", "Actionable")} items={page.grouped.actionable} rankOffset={actionableOffset} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
-            <NewsFeedSection exposureContextId={page.rankingContextId} label={l("Warto wiedzieć", "Worth knowing")} items={page.grouped.worthKnowing} rankOffset={worthOffset} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
+            <NewsFeedSection exposureContextId={page.rankingContextId} label={selection.sort==="latest"?l("Najnowsze","Latest"):l("Najważniejsze", "Top stories")} items={visibleGroup(page.grouped.top, 0)} rankOffset={rankStart} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
+            <NewsFeedSection exposureContextId={page.rankingContextId} label={l("Do działania", "Actionable")} items={visibleGroup(page.grouped.actionable, page.grouped.top.length)} rankOffset={actionableOffset} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
+            <NewsFeedSection exposureContextId={page.rankingContextId} label={l("Warto wiedzieć", "Worth knowing")} items={visibleGroup(page.grouped.worthKnowing, worthOffset - rankStart)} rankOffset={worthOffset} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
+            {!expandedList && moreOffset - rankStart > 10 && (
+              <Button ref={boundary} type="button" variant="outline" onClick={() => setExpandedList(true)}>
+                {l("Pokaż dalsze pozycje", "Show remaining items")}
+              </Button>
+            )}
             {page.grouped.more.length ? (
               <section className="grid gap-2">
-                <Button type="button" variant="outline" onClick={() => setMoreExpanded((value) => !value)}>{moreExpanded ? l("Ukryj pozostałe", "Hide remaining") : l(`Pokaż jeszcze ${page.grouped.more.length}`, `Show ${page.grouped.more.length} more`)}</Button>
+                <Button type="button" variant="outline" onClick={() => { setExpandedList(true); setMoreExpanded((value) => !value); }}>{moreExpanded ? l("Ukryj pozostałe", "Hide remaining") : l(`Pokaż jeszcze ${page.grouped.more.length}`, `Show ${page.grouped.more.length} more`)}</Button>
                 <NewsFeedSection exposureContextId={page.rankingContextId} label={l("Pozostałe", "More")} items={moreItems} rankOffset={moreOffset} returnHref={currentListHref} onExposure={trackExposure} onFeedbackChange={updateFeedback} onItemStateChange={updateItemState} onFastRead={(item, rank) => trackInteraction("fast_read", item, rank)} onSourceOpen={(item, rank, sourceUrl) => trackInteraction("source_open", item, rank, sourceAttributionMetadata(item, sourceUrl))} />
               </section>
             ) : null}
-            {page.nextCursor ? <Button type="button" variant="outline" disabled={isLoading} onClick={() => void loadFeed(selection, page.nextCursor, true)}>{l("Wczytaj więcej", "Load more")}</Button> : null}
+            {page.nextCursor ? <Button type="button" variant="outline" disabled={isLoading} onClick={() => { setExpandedList(true); void loadFeed(selection, page.nextCursor, true); }}>{l("Wczytaj więcej", "Load more")}</Button> : null}
           </>
         ) : (
           <Card><CardContent className="flex items-center gap-3 text-muted-foreground"><Inbox className="size-5" aria-hidden="true" /><p className="text-sm">{l("Brak materiałów pasujących do tego widoku.", "No stories match this view.")}</p></CardContent></Card>

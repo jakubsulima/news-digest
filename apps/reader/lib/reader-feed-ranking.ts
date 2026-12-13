@@ -1,3 +1,4 @@
+import { explore } from "./exploration";
 import { readerFeedForCategory, type ReaderFeedId } from "./feed-categories";
 import type { NewsItemWithState } from "./news";
 import { feedbackScoreAdjustment, type FeedbackProfile } from "./reader-feedback-scoring";
@@ -136,19 +137,11 @@ function applyExploration(items: RankedNewsItem[], dateKey: string) {
         stableHash(`${dateKey}:${left.id}`) - stableHash(`${dateKey}:${right.id}`),
     );
 
-  for (let slot = 9; slot < ordered.length; slot += 10) {
-    const candidate = exploration.find((item) => ordered.indexOf(item) > slot);
-    if (!candidate) continue;
-    const candidateIndex = ordered.indexOf(candidate);
-    [ordered[slot], ordered[candidateIndex]] = [ordered[candidateIndex], ordered[slot]];
-    ordered[slot] = {
-      ...ordered[slot],
-      isExploration: true,
-      rankingReasons: [...ordered[slot].rankingReasons, "Exploration pick"],
-    };
-  }
-
-  return ordered;
+  return explore(ordered, exploration, item => ({
+    ...item,
+    isExploration: true,
+    rankingReasons: [...item.rankingReasons, "Exploration pick"],
+  }));
 }
 
 export function rankReaderItems(

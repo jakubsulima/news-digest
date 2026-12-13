@@ -1,5 +1,6 @@
 import { startTiming, timed } from "./reader-timing";
 import "server-only";
+import { sqlFeed, useSqlFeed } from "./reader-feed-sql";
 
 import { READER_FEEDS, type ReaderFeedId } from "./feed-categories";
 import { getReaderNewsItems, hydrateReaderPage } from "./news";
@@ -65,9 +66,35 @@ export function encodeFeedCursor(itemId: string) {
 export async function getReaderFeedPage(
   userId: string,
   request: ReaderFeedRequest,
-  settings = timed("settings", getReaderDigestSettings(userId)),
+  settingsRead?: ReturnType<typeof getReaderDigestSettings>,
 ) {
   const snapshot = resolveRankingSnapshot(request);
+  const sql = useSqlFeed(request);
+  const settings = settingsRead ?? timed("settings", getReaderDigestSettings(userId));
+  if (sql) {
+    const [config, visit] = await Promise.all([
+      settings,
+      request.previousVisitAt === undefined ? timed("visit", getReaderLastVisit(userId)) : request.previousVisitAt,
+    ]);
+    const mode = config.recommendationPolicyMode;
+    const gate = mode === "v2" && (await getRecommendationPolicyGate().catch(() => null));
+    const policy = gate && gate.passed ? "v2" : mode === "v1" ? "v1" : "shadow";
+    return sqlFeed(
+      userId,
+      request,
+      snapshot,
+      visit,
+      policy,
+      async () =>
+        request.sort === "for-you" && config.personalizationEnabled
+          ? timed(
+              "profile",
+              getFeedbackProfileForUser(userId, { includeImplicit: config.implicitPersonalizationEnabled }),
+            )
+          : buildFeedbackProfile([]),
+      JSON.stringify([config.personalizationEnabled, config.implicitPersonalizationEnabled, mode]),
+    );
+  }
   const preferences = settings.then(async (config) => {
     const mode = config.recommendationPolicyMode;
     const [profile, gate] = await Promise.all([
@@ -191,4 +218,39 @@ async function buildPage(
   return { page, missing: pageItems.length !== slice.length };
 }
 
-export type ReaderFeedPage = Awaited<ReturnType<typeof getReaderFeedPage>>;
+function listItem({
+  cachedArticle,
+  updateHistory,
+  externalId,
+  digestRunId,
+  digestDate,
+  importanceScore,
+  selectionScore,
+  lastSelectedAt,
+  lastMaterialChangeAt,
+  topicTags,
+  entityTags,
+  practicalBucket,
+  scoreComponents,
+  editorialScore,
+  preview,
+  ...item
+}: import("./reader-feed-ranking").RankedNewsItem) {
+  return { ...item, preview: preview && { whyItMatters: preview.whyItMatters } };
+}
+
+export function listPage(page: Awaited<ReturnType<typeof getReaderFeedPage>>) {
+  const { top, actionable, worthKnowing, more } = page.grouped;
+  return {
+    ...page,
+    grouped: {
+      top: top.map(listItem),
+      actionable: actionable.map(listItem),
+      worthKnowing: worthKnowing.map(listItem),
+      more: more.map(listItem),
+    },
+  };
+}
+
+export type ReaderListItem = ReturnType<typeof listItem>;
+export type ReaderFeedPage = ReturnType<typeof listPage>;

@@ -5,7 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { requireCurrentReader } from "@/lib/auth";
 import { normalizeReaderFeedId } from "@/lib/feed-categories";
 import { normalizeReaderViewId } from "@/lib/reader-feed-filters";
-import { getReaderFeedPage } from "@/lib/reader-feed";
+import { getReaderFeedPage, listPage } from "@/lib/reader-feed";
 import { normalizeFeedPeriod, normalizeFeedSort } from "@/lib/reader-feed-ranking";
 import { localize } from "@/lib/reader-locale";
 import { getReaderLocale } from "@/lib/reader-locale-server";
@@ -56,9 +56,11 @@ export default async function NewsPage({ searchParams }: NewsPageProps) {
           title={localize(locale, "Wszystkie newsy", "All news")}
         />
         <NewsFeed
+          deferCards={process.env.READER_DEFER_CARDS === "1"}
+          key={user.id}
           account={user.id}
           initialFeed={activeFeed}
-          initialPage={feedPage}
+          initialPage={listPage(feedPage)}
           initialPeriod={activePeriod}
           initialSort={activeSort}
           initialView={activeView}

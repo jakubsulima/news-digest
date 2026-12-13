@@ -172,7 +172,10 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount, heading, fai
     const publishing = ready && nextRun && published.current !== nextRun.id;
     // Failed and cancelled runs take the full refresh path below, including their retry UI.
     const committed = revision && !publishing && (!terminalRefreshKey || nextRun?.status === "succeeded");
-    if (committed) onBriefReady?.(revision);
+    if (committed) {
+      performance.mark("reader.brief.detected", { detail: { elapsedMs: Date.now() - Date.parse(revision.completedAt) } });
+      onBriefReady?.(revision);
+    }
     if (publishing) {
       published.current = nextRun.id;
       if (!terminalRefreshKey) router.refresh();

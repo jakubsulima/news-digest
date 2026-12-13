@@ -1,4 +1,5 @@
 import "server-only";
+import { timed } from "../../reader-timing";
 
 import {getOrCreateSourcePortfolio} from "../../source-portfolio";
 import {getDigestSettingsForRun} from "../../digest-settings";
@@ -11,7 +12,7 @@ export const runSourceFetchStage: StageRunner = async ({ digestRunId }) => {
   const [portfolio,settings]=await Promise.all([getOrCreateSourcePortfolio(digestRunId), getDigestSettingsForRun(digestRunId)]);
   const {sources,mode:portfolioMode}=portfolio;
   const proposedChangeCount=portfolio.decisions.filter(d=>d.proposedSelected!==d.legacyEnabled).length;
-  const {metrics,sourceItems,sourceObservations}=await fetchSourceItemsForRun({digestRunId,sources,freshnessWindowHours:settings.freshnessWindowHours});
+  const {metrics,sourceItems,sourceObservations}=await timed("digest.sources", fetchSourceItemsForRun({digestRunId,sources,freshnessWindowHours:settings.freshnessWindowHours}));
   const publishableSourceIds = new Set(
     sources.filter((source) => source.portfolioRole !== "probe").map((source) => source.id),
   );

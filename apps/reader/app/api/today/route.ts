@@ -15,8 +15,13 @@ export async function GET(request: Request) {
       ? await todayDetails(p.get("version")!, p.get("id")!)
       : await getToday(user.id, {
           ...Object.fromEntries(p),
+          continuation: p.get('continuation') === '1',
           since: p.has("since") ? p.get("since") || null : undefined,
         });
+    if (data && "items" in data && p.has("cursor") && p.get("continuation") === "1") {
+      const { items, cursor, version } = data;
+      return Response.json({ items, cursor, version }, { headers });
+    }
     return Response.json(data, { status: data ? 200 : 404, headers });
   } catch {
     return new Response(null, { status: 400, headers });

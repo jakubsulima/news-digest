@@ -1,20 +1,20 @@
 import type { FeedbackReason, FeedbackSentiment } from "@/lib/reader-feedback";
-import type { RankedNewsItem } from "@/lib/reader-feed-ranking";
+import type { ReaderListItem } from "@/lib/reader-feed";
 import { NewsItemCard } from "@/components/news-item-card";
 import { RecommendationExposure } from "@/components/recommendation-exposure";
 
 type NewsFeedSectionProps = {
   exposureContextId: string;
-  items: RankedNewsItem[];
+  items: ReaderListItem[];
   label: string;
   onFeedbackChange: (itemId: string, feedback: FeedbackSentiment | null, reason: FeedbackReason | null) => void;
-  onFastRead: (item: RankedNewsItem, rank: number) => void;
-  onExposure: (item: RankedNewsItem, rank: number) => void;
+  onFastRead: (item: ReaderListItem, rank: number) => void;
+  onExposure: (item: ReaderListItem, rank: number) => void;
   onItemStateChange: (
     itemId: string,
-    state: Pick<RankedNewsItem, "archivedAt" | "readAt" | "savedAt">,
+    state: Pick<ReaderListItem, "archivedAt" | "readAt" | "savedAt">,
   ) => void;
-  onSourceOpen: (item: RankedNewsItem, rank: number, sourceUrl: string) => void;
+  onSourceOpen: (item: ReaderListItem, rank: number, sourceUrl: string) => void;
   rankOffset: number;
   returnHref: string;
 };
@@ -42,7 +42,7 @@ export function NewsFeedSection({
       {items.map((item, index) => {
         const rank = rankOffset + index;
         return (
-          <div key={`${exposureContextId}:${item.id}`} className="border-b last:border-b-0 md:border-0">
+          <div data-news-id={item.id} data-position={item.modelRank} key={`${exposureContextId}:${item.id}`} className="border-b last:border-b-0 md:border-0">
             <RecommendationExposure onExposure={() => onExposure(item, rank)}>
               <NewsItemCard
                 density="compact"

@@ -1268,6 +1268,19 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      reader_edition_v1: { Args: { p_date: string | null; p_run: string | null };
+        Returns: { report_date: string; digest_run_id: string; published_at: string; revision: string }[] };
+      reader_story_history_v1: { Args: { p_run: string; p_id: string }; Returns: Json };
+      reader_feed_page_v1: { Args: {
+        p_user: string; p_feed: string; p_view: string; p_period: string; p_sort: string;
+        p_since: string | null; p_limit: number; p_after: Json; p_context: Json;
+      }; Returns: Json };
+      save_reader_rank_v1: { Args: {
+        p_user: string; p_context: Json; p_revision: string; p_pages: Json;
+      }; Returns: undefined };
+      save_enrichment_batch_v1: { Args: {
+        p_run: string; p_stage: string; p_token: string; p_batch: Json;
+      }; Returns: undefined };
       today_headings: { Args: { p_date: string; p_until: string }; Returns: Json };
       vote_on_story: { Args: { p_user:string;p_item:string;p_reason:string;p_sentiment:string|null;p_source:string|null;p_version:string|null };Returns:boolean };
       update_source_counts:{Args:{p_run:string;p_counts:Json};Returns:undefined};
