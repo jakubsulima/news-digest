@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { ReaderNote } from "./reader-note-types";
-import { noteMatchesQuery, parseCreateReaderNoteInput, parseUpdateReaderNoteInput } from "./reader-notes";
+import { createSupabaseAdminClient } from "./supabase";
+import { createReaderNote, noteMatchesQuery, parseCreateReaderNoteInput, parseUpdateReaderNoteInput } from "./reader-notes";
 
 const newsItemId = "0f61a512-8b52-4f9a-9d89-dffdf4db93d6";
 
@@ -48,4 +49,35 @@ describe("reader notes", () => {
     expect(noteMatchesQuery(note, "wydajność")).toBe(true);
     expect(noteMatchesQuery(note, "energia")).toBe(false);
   });
+});
+
+vi.mock("./supabase", () => ({ createSupabaseAdminClient: vi.fn() }));
+
+it("replays only the same submitted note after a lost response", async () => {
+  const requestId = "8d94ca6a-a600-4d59-8fb4-408d69f0b697";
+  const payload = { kind: "thought", newsItemId, noteText: "Reminder", requestId };
+  expect(parseCreateReaderNoteInput({ ...payload, requestId: "bad" })).toBeNull();
+  const input = parseCreateReaderNoteInput(payload)!;
+  expect(input.requestId).toBe(requestId);
+  let row: Record<string, unknown> | undefined;
+  const query = {
+    select: () => query,
+    eq: vi.fn(() => query),
+    insert(data: Record<string, unknown>) {
+      row ??= data;
+      return query;
+    },
+    maybeSingle: () => ({ data: row }),
+    single: () => ({ error: { code: "23505" } }),
+  };
+  vi.mocked(createSupabaseAdminClient).mockReturnValue({
+    from: (table: string) => table === "news_items"
+      ? { select: () => ({ eq: () => ({ maybeSingle: () => ({ data: { id: newsItemId, title: "News" } }) }) }) }
+      : query,
+  } as unknown as ReturnType<typeof createSupabaseAdminClient>);
+  expect(await createReaderNote("reader", input)).toMatchObject({ id: requestId, noteText: "Reminder" });
+  expect(query.eq).toHaveBeenCalledWith("user_id", "reader");
+  expect(query.eq).toHaveBeenCalledWith("news_item_id", newsItemId);
+  expect(query.eq).toHaveBeenCalledWith("id", requestId);
+  await expect(createReaderNote("reader", { ...input, noteText: "Other" })).rejects.toMatchObject({ code: "23505" });
 });

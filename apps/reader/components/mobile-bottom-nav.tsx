@@ -26,10 +26,10 @@ export function MobileBottomNav() {
 
   return (
     <nav
-      className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-50 border-t bg-background/96 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+      className="mobile-bottom-nav @container fixed inset-x-0 bottom-0 z-50 border-t bg-background/96 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
       aria-label={l("Główna nawigacja", "Main navigation")}
     >
-      <div className="mx-auto grid h-17 max-w-md grid-cols-4 px-1">
+      <div className="mx-auto grid min-h-17 max-w-md grid-cols-4 px-1 @max-[18rem]:grid-cols-2">
         {MOBILE_NAV_ITEMS.map((item) => {
           const active = item.matches(pathname);
           const Icon = item.icon;
@@ -40,6 +40,7 @@ export function MobileBottomNav() {
               prefetch={false}
               key={item.href}
               href={item.href === "/news" ? newsHref : item.href}
+              onClick={active && item.href === "/" ? () => window.scrollTo(0, 0) : undefined}
               aria-current={active ? "page" : undefined}
               className={cn(
                 "relative flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[0.68rem] font-medium text-muted-foreground outline-none transition-colors focus-visible:ring-3 focus-visible:ring-ring/40",
@@ -53,8 +54,8 @@ export function MobileBottomNav() {
                 )}
                 aria-hidden="true"
               />
-              <Icon className="size-6" strokeWidth={active ? 2.25 : 1.8} aria-hidden="true" />
-              <span className="truncate">{label}</span>
+              <Icon className="size-6 @max-[18rem]:size-[24px]" strokeWidth={active ? 2.25 : 1.8} aria-hidden="true" />
+              <span className="max-w-full text-center leading-tight [overflow-wrap:anywhere]">{label}</span>
             </Link>
           );
         })}

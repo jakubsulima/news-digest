@@ -28,7 +28,9 @@ export type ReaderQuoteSelection = {
 };
 
 type NoteComposerProps = {
+  finalFocus?: React.RefObject<HTMLButtonElement | null>;
   articleId?: string | null;
+  draft?: string;
   initialKind?: ReaderNoteKind;
   newsItemId: string;
   onCreated?: (note: ReaderNote) => void;
@@ -38,6 +40,8 @@ type NoteComposerProps = {
 };
 
 export function NoteComposer({
+  finalFocus,
+  draft,
   articleId = null,
   initialKind = "thought",
   newsItemId,
@@ -48,6 +52,8 @@ export function NoteComposer({
 }: NoteComposerProps) {
   return open ? (
     <NoteComposerDialog
+      finalFocus={finalFocus}
+      draft={draft}
       articleId={articleId}
       initialKind={initialKind}
       newsItemId={newsItemId}
@@ -61,6 +67,8 @@ export function NoteComposer({
 type NoteComposerDialogProps = Omit<NoteComposerProps, "open">;
 
 function NoteComposerDialog({
+  finalFocus,
+  draft,
   articleId,
   initialKind = "thought",
   newsItemId,
@@ -70,7 +78,8 @@ function NoteComposerDialog({
 }: NoteComposerDialogProps) {
   const l = useLocalize();
   const [kind, setKind] = useState<ReaderNoteKind>(initialKind);
-  const [noteText, setNoteText] = useState("");
+  const [noteText, setNoteText] = useState(draft ?? "");
+  const requestId = useRef<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -82,8 +91,10 @@ function NoteComposerDialog({
     setError(null);
 
     try {
+      if (draft) requestId.current ??= crypto.randomUUID();
       const response = await fetch("/api/notes", {
         body: JSON.stringify({
+          requestId: requestId.current,
           articleId,
           kind,
           newsItemId,
@@ -109,11 +120,12 @@ function NoteComposerDialog({
   return (
     <Dialog.Root open onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
+        <Dialog.Backdrop forceRender className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] transition-opacity data-[ending-style]:opacity-0 data-[starting-style]:opacity-0" />
         <Dialog.Viewport className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
           <Dialog.Popup
+            finalFocus={finalFocus}
             initialFocus={textareaRef}
-            className="max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-border bg-background p-4 shadow-2xl outline-none transition data-[ending-style]:translate-y-4 data-[ending-style]:opacity-0 data-[starting-style]:translate-y-4 data-[starting-style]:opacity-0 sm:max-w-xl sm:rounded-2xl sm:p-5"
+            className="max-h-[92dvh] w-full overflow-y-auto rounded-t-2xl border border-border bg-background p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl [overflow-wrap:anywhere] outline-none transition data-[ending-style]:translate-y-4 data-[ending-style]:opacity-0 data-[starting-style]:translate-y-4 data-[starting-style]:opacity-0 sm:max-w-xl sm:rounded-2xl sm:pb-4 sm:p-5"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -122,7 +134,7 @@ function NoteComposerDialog({
                   {l("Zachowaj wiedzę, pytanie albo własny wniosek razem ze źródłem.", "Save knowledge, a question, or your own conclusion together with its source.")}
                 </Dialog.Description>
               </div>
-              <Dialog.Close className="inline-flex size-8 items-center justify-center rounded-lg hover:bg-muted" aria-label={l("Zamknij", "Close")}>
+              <Dialog.Close className="inline-flex size-8 shrink-0 items-center max-md:size-[44px] justify-center rounded-lg hover:bg-muted" aria-label={l("Zamknij", "Close")}>
                 <X aria-hidden="true" className="size-4" />
               </Dialog.Close>
             </div>
@@ -167,7 +179,7 @@ function NoteComposerDialog({
               </label>
 
               {error ? <p className="text-sm text-destructive" role="alert">{error}</p> : null}
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2 [&_button]:h-auto [&_button]:min-h-11 [&_button]:whitespace-normal">
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{l("Anuluj", "Cancel")}</Button>
                 <Button type="submit" disabled={pending || (!noteText.trim() && !quote?.text)}>
                   {pending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}

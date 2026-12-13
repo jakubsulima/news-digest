@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Database, Json } from "./database.types";
 import {
+  isUuid,
   READER_NOTE_CONTEXT_MAX_LENGTH,
   READER_NOTE_KINDS,
   READER_NOTE_MAX_LENGTH,
@@ -14,7 +15,10 @@ import {
 import { createSupabaseAdminClient } from "./supabase";
 import { plainTextFromHtml } from "./text";
 
+export { isUuid };
+
 export type CreateReaderNoteInput = {
+  requestId?: string;
   articleId: string | null;
   kind: ReaderNoteKind;
   newsItemId: string;
@@ -59,13 +63,8 @@ type NewsItemNoteSource = Pick<
   | "topic_tags"
 >;
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const KIND_SET = new Set<string>(READER_NOTE_KINDS);
 const STATUS_SET = new Set<string>(READER_NOTE_STATUSES);
-
-export function isUuid(value: unknown): value is string {
-  return typeof value === "string" && UUID_PATTERN.test(value);
-}
 
 function optionalBoundedText(value: unknown, maxLength: number) {
   if (value === undefined || value === null) return null;
@@ -93,6 +92,7 @@ export function parseCreateReaderNoteInput(value: unknown): CreateReaderNoteInpu
 
   if (
     !isUuid(input.newsItemId) ||
+    (input.requestId !== undefined && !isUuid(input.requestId)) ||
     (articleId !== null && !isUuid(articleId)) ||
     typeof input.kind !== "string" ||
     !KIND_SET.has(input.kind) ||
@@ -106,6 +106,7 @@ export function parseCreateReaderNoteInput(value: unknown): CreateReaderNoteInpu
   }
 
   return {
+    ...(input.requestId ? { requestId: input.requestId } : {}),
     articleId,
     kind: input.kind as ReaderNoteKind,
     newsItemId: input.newsItemId,
@@ -234,6 +235,7 @@ export async function createReaderNote(userId: string, input: CreateReaderNoteIn
   }
 
   const row: Database["public"]["Tables"]["reader_notes"]["Insert"] = {
+    ...(input.requestId ? { id: input.requestId } : {}),
     article_id: article?.id || null,
     entity_tags_snapshot: item.entity_tags,
     kind: input.kind,
@@ -251,6 +253,15 @@ export async function createReaderNote(userId: string, input: CreateReaderNoteIn
     user_id: userId,
   };
   const { data, error } = await supabase.from("reader_notes").insert(row).select("*").single();
+  // A retry can follow a committed insert whose response was lost.
+  if (error?.code === "23505" && input.requestId) {
+    const existing = await supabase.from("reader_notes").select("*")
+      .eq("user_id", userId).eq("id", input.requestId).eq("news_item_id", item.id).maybeSingle();
+    if (existing.data && existing.data.note_text === input.noteText && existing.data.kind === input.kind &&
+        existing.data.article_id === row.article_id && existing.data.quote_text === row.quote_text &&
+        existing.data.quote_prefix === row.quote_prefix && existing.data.quote_suffix === row.quote_suffix)
+      return readerNoteFromRow(existing.data);
+  }
   if (error) throw error;
   return readerNoteFromRow(data);
 }

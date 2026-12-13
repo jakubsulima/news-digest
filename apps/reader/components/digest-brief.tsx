@@ -1,8 +1,12 @@
 "use client";
 
-import { ArrowRight, Clock3, ExternalLink, ListTree, Newspaper, ShieldCheck } from "lucide-react";
+import { ChevronDown, ArrowRight, Clock3, Ellipsis, ExternalLink, ListTree, Newspaper, ShieldCheck } from "lucide-react";
+import { Dialog } from "@base-ui/react/dialog";
+import { noteSources, watchDraft, watchSignal } from "@/lib/watch-signal";
+import { ReadingNavigation } from "./reading-navigation";
+import { briefExcerpt, readingIntro, readingSections, type MobileLead } from "@/lib/story-text";
 import Link from "next/link";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { retryAiDigestBrief } from "@/lib/actions";
 
 import { NewsItemFeedbackActions } from "@/components/news-item-feedback-actions";
@@ -23,14 +27,16 @@ type DigestBriefProps = {
 type Interactions = Record<string, NewsItemInteractions & { busy?: boolean }>;
 const SourceActionsContext = createContext<{ values: Interactions; update: (id: string, patch: Partial<Interactions[string]>) => void }>({ values: {}, update: () => {} });
 
-function SourceActions({ itemId }: { itemId: string }) {
+function SourceActions({ itemId, source }: { itemId: string; source?: string }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const { values, update } = useContext(SourceActionsContext);
   const value = values[itemId];
   const l = useLocalize();
   if (!value) return null;
 
-  return (
-    <div className="flex shrink-0 gap-1" aria-label={l("Akcje źródła", "Source actions")}>
+  const actions = (
+    <div role="group" className="flex max-w-full flex-wrap gap-1" aria-label={l("Akcje źródła", "Source actions")}>
       <NewsNoteAction
         itemId={itemId}
         count={value.noteCount}
@@ -46,6 +52,31 @@ function SourceActions({ itemId }: { itemId: string }) {
         onFeedbackChange={(feedback, feedbackReason) => update(itemId, { feedback, feedbackReason })}
         buttonClassName="size-11 aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary"
       />
+    </div>
+  );
+  if (!source) return actions;
+  return (
+    <div
+      className="flex max-w-full flex-wrap items-center gap-1"
+      onKeyDown={event => {
+        if (event.key === "Escape" && open && !event.defaultPrevented && event.currentTarget.contains(event.target as Node)) {
+          event.stopPropagation();
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-label={l("Akcje źródła", "Source actions") + " · " + source}
+        aria-expanded={open}
+        className="grid size-[44px] place-items-center rounded-full hover:bg-muted aria-expanded:bg-muted md:hidden"
+        onClick={() => setOpen(!open)}
+      >
+        <Ellipsis aria-hidden="true" size={18} />
+      </button>
+      <div className={open ? "max-w-full" : "hidden max-w-full md:block"}>{actions}</div>
     </div>
   );
 }
@@ -207,59 +238,209 @@ export function DigestBriefCard({ brief, canRetryAi = false, interactionsByNewsI
   );
 }
 
-export function TodayBrief({ brief, interactionsByNewsItemId, total }: Pick<DigestBriefProps, "brief"> & { total: number; interactionsByNewsItemId: Interactions | Promise<Interactions> }) {
+type TodayBriefProps = Pick<DigestBriefProps, "brief"> & {
+  total: number;
+  interactionsByNewsItemId: Interactions | Promise<Interactions>;
+  mobile?: boolean;
+  lead?: MobileLead;
+};
+
+export function TodayBrief({ brief, interactionsByNewsItemId, total, mobile, lead }: TodayBriefProps) {
   const l = useLocalize();
-  const [opened, setOpened] = useState(false);
-  const coverage = new Set([
-    ...brief.highlights.map(h => h.newsItemId),
-    ...brief.sections.flatMap(s => s.paragraphs.flatMap(p => p.references.map(r => r.newsItemId))),
-    ...brief.watchlist.flatMap(w => w.references.map(r => r.newsItemId)),
-  ]).size;
+  const [analysisMounted, setAnalysisMounted] = useState(false);
+  const references = [
+    ...brief.summaryReferences, ...brief.highlights,
+    ...brief.sections.flatMap(s => s.paragraphs.flatMap(p => p.references)),
+    ...brief.watchlist.flatMap(w => w.references),
+  ];
+  const coverage = new Set(references.map(r => mobile ? r.storyClusterId || r.newsItemId : r.newsItemId)).size;
+  const known = references.every(r => r.newsItemId && (!brief.digestRunId || (r.publicationId && r.storyClusterId)));
+  const locale = useReaderLocale();
+  const label = known && coverage <= total ? coverageLabel(coverage, locale) : "";
+  const heading = brief.scope === "day"
+    ? l("Podsumowanie dnia", "Daily summary")
+    : l("Podsumowanie wydania", "Edition summary");
+
   return (
     <SourceActionsProvider key={brief.digestRunId ?? brief.digestDate} initial={interactionsByNewsItemId}>
-      <section className="mb-5 border-b py-4 [overflow-wrap:anywhere]">
-        <h2 className="text-sm font-semibold text-primary">{brief.scope === "day"
-          ? l("Podsumowanie dnia", "Daily summary")
-          : l("Podsumowanie ostatniego pobrania", "Latest briefing")}</h2>
-        <p className="mt-2 leading-relaxed">{brief.summary}</p>
-        <ReferenceLinks references={brief.summaryReferences} label={l("Źródła podsumowania", "Summary sources")} />
-        {coverage < total && <p className="mt-2 text-xs text-muted-foreground">
-          {l("Zakres", "Coverage")} · {coverage} / {total}
-        </p>}
-        {(brief.sections.length > 0 || brief.watchlist.length > 0) && (
-          <details className="mt-3" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
-            <summary className="cursor-pointer text-sm font-medium text-primary">
-              {l("Pełna analiza i co obserwować", "Full analysis and what to watch")} · {brief.readingTimeMinutes} min
-            </summary>
-            {opened && <div className="mt-5"><BriefAnalysis brief={brief} /></div>}
-          </details>
-        )}
-      </section>
+      {mobile ? (
+        <MobileBrief brief={brief} heading={heading} lead={lead ?? { text: briefExcerpt(brief.summary, ""), facts: [] }} coverage={label} />
+      ) : (
+        <section className="mb-5 border-b py-4 [overflow-wrap:anywhere]">
+          <h2 className="text-sm font-semibold text-primary">
+            {brief.scope === "day" ? heading : l("Podsumowanie ostatniego pobrania", "Latest briefing")}
+          </h2>
+          <p className="mt-2 leading-relaxed">{brief.summary}</p>
+          <ReferenceLinks references={brief.summaryReferences} label={l("Źródła podsumowania", "Summary sources")} />
+          {coverage < total && <p className="mt-2 text-xs text-muted-foreground">
+            {l("Zakres", "Coverage")} · {coverage} / {total}
+          </p>}
+          {(brief.sections.length > 0 || brief.watchlist.length > 0) && (
+            <details className="mt-3" onToggle={event => { if (event.currentTarget.open) setAnalysisMounted(true); }}>
+              <summary className="cursor-pointer text-sm font-medium text-primary">
+                {l("Pełna analiza i co obserwować", "Full analysis and what to watch")} · {brief.readingTimeMinutes} min
+              </summary>
+              {analysisMounted && <div className="mt-5"><BriefAnalysis brief={brief} /></div>}
+            </details>
+          )}
+        </section>
+      )}
     </SourceActionsProvider>
   );
 }
 
-function BriefAnalysis({ brief }: { brief: DigestBrief }) {
+export function coverageLabel(count: number, locale: ReaderLocale) {
+  if (!Number.isSafeInteger(count) || count < 1) return "";
+  const form = new Intl.PluralRules(locale).select(count);
+  if (locale === "en") return `Analysis covers ${count} ${form === "one" ? "story" : "stories"}`;
+  return `Analiza obejmuje ${count} ${form === "one" ? "wydarzenie" : form === "few" ? "wydarzenia" : "wydarzeń"}`;
+}
+
+function MobileBrief({ brief, heading, coverage, lead }: {
+  brief: DigestBrief; heading: string; coverage: string; lead: MobileLead;
+}) {
+  const l = useLocalize();
+  const [reading, setReading] = useState<{ brief: DigestBrief; watch: boolean; lead: MobileLead } | null>(null);
+  const [contents, setContents] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const excerpt = lead.text;
+  const hasWatch = brief.watchlist.some(item => item.signal.trim() || item.why.trim());
+  const analysis = brief.sections.some(section => section.paragraphs.some(p => p.text.trim())) || (hasWatch && !!brief.summary.trim());
+  const showRead = analysis || excerpt !== brief.summary.trim();
+  const watchLabel = l("Co obserwować", "What to watch");
+  const action = "min-h-11 min-w-0 rounded-lg px-3 py-2 text-sm font-medium";
+
+  function open(button: HTMLButtonElement, watch: boolean) {
+    trigger.current = button;
+    window.history.pushState({ readingBrief: true }, "", window.location.href);
+    setReading({ brief: { ...brief, sections: readingSections(brief.sections) }, watch, lead });
+  }
+
+  function toggleContents(open: boolean) {
+    if (open) {
+      window.history.pushState({ readingBrief: true, topics: true }, "", window.location.href);
+      setContents(true);
+    } else if (window.history.state?.topics) window.history.back();
+    else setContents(false);
+  }
+
+  useEffect(() => {
+    if (!reading) return;
+    const back = (event: PopStateEvent) => {
+      setContents(!!event.state?.topics);
+      if (!event.state?.readingBrief) setReading(null);
+    };
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, [reading]);
+
+  return (
+    <section className="mt-3 border-y py-3 [overflow-wrap:anywhere]">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <h2 className="text-[0.9375rem] font-semibold text-primary">{heading}</h2>
+        {coverage && <span className="text-xs text-muted-foreground">{coverage}</span>}
+      </div>
+      {excerpt && <p className="mt-1.5 text-[0.9375rem] leading-snug">{excerpt}</p>}
+      {showRead || hasWatch ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {showRead && (
+            <button type="button" aria-haspopup="dialog" className={action + " grow bg-primary text-primary-foreground hover:bg-primary/90"}
+              onClick={event => open(event.currentTarget, false)}>
+              {analysis ? l("Czytaj analizę", "Read analysis") : l("Czytaj całość", "Read in full")}
+              {analysis && brief.readingTimeMinutes > 0 && ` · ${brief.readingTimeMinutes} min`}
+            </button>
+          )}
+          {hasWatch && (
+            <button type="button" aria-haspopup="dialog" className={action + " grow border text-primary hover:bg-muted"}
+              onClick={event => open(event.currentTarget, true)}>
+              {watchLabel}
+            </button>
+          )}
+        </div>
+      ) : <ReferenceLinks mobileActions references={lead.facts.length ? lead.facts.flatMap(f => f.references) : brief.summaryReferences} />}
+      {reading && (
+        <Dialog.Root open onOpenChange={next => {
+          if (!next) {
+            if (window.history.state?.readingBrief) window.history.back();
+            else setReading(null);
+          }
+        }}>
+          <Dialog.Portal>
+            <Dialog.Popup finalFocus={trigger} className="fixed inset-0 z-50 flex h-dvh flex-col pt-[env(safe-area-inset-top)] bg-background text-foreground outline-none [overflow-wrap:anywhere]">
+              <ReadingContent {...reading} heading={heading} contents={contents} onContents={toggleContents} />
+            </Dialog.Popup>
+          </Dialog.Portal>
+        </Dialog.Root>
+      )}
+    </section>
+  );
+}
+
+function Disclosure({ children }: { children: ReactNode }) {
+  return (
+    <summary className="group flex min-h-11 cursor-pointer list-none items-center gap-2 py-2 text-sm font-medium text-primary focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
+      <ChevronDown className="size-4 shrink-0 group-open/expand:rotate-180" aria-hidden="true" />
+      {children}
+    </summary>
+  );
+}
+
+function ReadingContent({ brief, watch, heading, lead, contents, onContents }: {
+  brief: DigestBrief; watch: boolean; heading: string; lead: MobileLead;
+  contents: boolean; onContents: (open: boolean) => void;
+}) {
+  const l = useLocalize();
+  const topics = brief.sections.map((s, i) => ({ id: "brief-topic-" + i, title: s.title }));
+  if (brief.watchlist.length) topics.push({ id: "brief-watchlist-heading", title: l("Co obserwować", "What to watch") });
+  const intro = readingIntro(brief.summary, lead.text);
+  return (
+    <ReadingNavigation topics={topics} watch={watch} contents={contents} onContents={onContents}>
+      <Dialog.Title className="text-xl font-semibold">{heading}</Dialog.Title>
+      {intro.collapsed && (
+        <details className="group/expand">
+          <Disclosure>{l("Skrót wydania", "Edition summary")}</Disclosure>
+          <p className="leading-relaxed">{intro.collapsed}</p>
+        </details>
+      )}
+      {intro.visible && <p className="mt-3 leading-relaxed">{intro.visible}</p>}
+      <ReferenceLinks mobileActions references={brief.summaryReferences} label={l("Źródła wstępu", "Introduction sources")} />
+      {lead.facts.length > 0 && (
+        <details className="group/expand">
+          <Disclosure>{l("Źródła skrótu", "Digest sources")}</Disclosure>
+          {lead.facts.map(fact => (
+            <div key={fact.text} className="border-t py-2 text-sm">
+              <p>{fact.text}</p>
+              <ReferenceLinks mobileActions inline references={fact.references} />
+            </div>
+          ))}
+        </details>
+      )}
+      <div className="mt-4"><BriefAnalysis mobileActions brief={brief} /></div>
+    </ReadingNavigation>
+  );
+}
+
+function BriefAnalysis({ brief, mobileActions }: { brief: DigestBrief; mobileActions?: boolean }) {
   const l = useLocalize();
   return (
-        <div className="grid gap-8 md:gap-10">
-          {brief.sections.map((section) => (
+        <div className="grid grid-cols-1 gap-8 md:gap-10">
+          {brief.sections.map((section, sectionIndex) => (
             <article key={`${section.category}-${section.title}`}>
               <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <h2 className="text-lg font-semibold tracking-tight md:text-xl">{section.title}</h2>
+                <h2 id={mobileActions ? "brief-topic-" + sectionIndex : undefined} tabIndex={mobileActions ? -1 : undefined} className="scroll-mt-4 text-lg font-semibold tracking-tight md:text-xl">{section.title}</h2>
                 <span className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">{section.category}</span>
                 {section.kind === "short" ? <span className="text-xs text-muted-foreground">{l("W skrócie", "In brief")}</span> : null}
               </div>
-              <div className="grid gap-4 text-[0.98rem] leading-7 text-foreground/90 md:text-base md:leading-8">
+              <div className="grid grid-cols-1 gap-4 text-[0.98rem] leading-7 text-foreground/90 md:text-base md:leading-8">
                 {section.paragraphs.map((paragraph, index) => (
                   <div key={`${section.title}-${index}`}>
                     <p className="break-words [overflow-wrap:anywhere]">{paragraph.text}</p>
-                    <EvidenceSupport support={paragraph.support ?? {
+                    <EvidenceSupport plain={mobileActions} support={paragraph.support ?? {
                       fullTextSourceCount: 0,
                       independentSourceCount: Math.max(1, new Set(paragraph.references.map(r => r.source.trim().toLowerCase())).size),
                       status: new Set(paragraph.references.map(r => r.source.trim().toLowerCase())).size > 1 ? "corroborated_summary" : "limited",
                     }} />
-                    <ReferenceLinks references={paragraph.references} />
+                    <ReferenceLinks mobileActions={mobileActions} references={paragraph.references} />
                   </div>
                 ))}
               </div>
@@ -268,15 +449,19 @@ function BriefAnalysis({ brief }: { brief: DigestBrief }) {
 
           {brief.watchlist.length ? (
             <section className="rounded-xl border border-primary/20 bg-primary/[0.045] p-4 md:p-5" aria-labelledby="brief-watchlist-heading">
-              <h2 id="brief-watchlist-heading" className="text-lg font-semibold tracking-tight md:text-xl">
+              <h2 id="brief-watchlist-heading" tabIndex={mobileActions ? -1 : undefined} className="scroll-mt-5 text-lg font-semibold tracking-tight md:text-xl">
                 {l("Co obserwować", "What to watch")}
               </h2>
               <ul className="mt-4 grid gap-4">
                 {brief.watchlist.map((item, index) => (
-                  <li key={`${item.signal}-${index}`} className="grid gap-1.5">
-                    <p className="font-semibold leading-6">{item.signal}</p>
-                    <p className="text-sm leading-6 text-foreground/80">{item.why}</p>
-                    <ReferenceLinks references={item.references} />
+                  <li key={`${item.signal}-${index}`} className="grid grid-cols-1 gap-1.5">
+                    {mobileActions ? <WatchSignal item={item} /> : (
+                      <>
+                        <p className="font-semibold leading-6">{item.signal}</p>
+                        <p className="text-sm leading-6 text-foreground/80">{item.why}</p>
+                        <ReferenceLinks references={item.references} />
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -292,12 +477,59 @@ function BriefAnalysis({ brief }: { brief: DigestBrief }) {
   );
 }
 
-function EvidenceSupport({ support }: { support: DigestBriefSupport }) {
+function WatchSignal({ item }: { item: DigestBrief["watchlist"][number] }) {
+  const l = useLocalize();
+  const { values, update } = useContext(SourceActionsContext);
+  const { title, date, explanation } = watchSignal(item);
+  const sources = noteSources(item.references);
+  const [selected, setSelected] = useState("");
+  const source = sources.length === 1 ? sources[0] : sources.find(s => s.newsItemId === selected);
+  const [saved, setSaved] = useState(false);
+
+  return (
+    <>
+      {date && <p className="text-sm font-bold text-primary">{date}</p>}
+      <p className="font-semibold leading-snug">{title}</p>
+      {explanation && <p className="text-sm leading-relaxed text-foreground/80">{explanation}</p>}
+      <ReferenceLinks mobileActions references={item.references} />
+      {sources.length > 1 && (
+        <fieldset className="grid min-w-0 grid-cols-1 gap-2 text-sm">
+          <legend className="font-semibold">{l("Wybierz źródło notatki", "Select note source")}</legend>
+          {sources.map(ref => (
+            <label key={ref.newsItemId} className="flex min-h-11 items-center gap-2">
+              <input type="radio" name={item.signal} checked={selected === ref.newsItemId}
+                onChange={() => { setSelected(ref.newsItemId); setSaved(false); }} />
+              {ref.source} · {ref.title}
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {source && (
+        <NewsNoteAction key={source.newsItemId} itemId={source.newsItemId} showLabel
+          buttonClassName="h-auto min-h-11 min-w-0 whitespace-normal py-2"
+          draft={watchDraft(item.signal, source)}
+          onCreated={() => {
+            update(source.newsItemId, { noteCount: (values[source.newsItemId]?.noteCount ?? 0) + 1 });
+            setSaved(true);
+          }} />
+      )}
+      {saved && <p role="status" className="text-sm text-primary">{l("Zapisano w notatniku", "Saved to notebook")}</p>}
+    </>
+  );
+}
+
+function EvidenceSupport({ support, plain }: { support: DigestBriefSupport; plain?: boolean }) {
   const l = useLocalize();
   const label = evidenceStatusLabel(support.status);
   const description = evidenceStatusDescription(support.status);
   const sourcesLabel = support.independentSourceCount === 1 ? l("źródło", "source") : l("źródeł", "sources");
 
+  if (plain) return (
+    <p className="mt-2 text-[0.8125rem] text-muted-foreground">
+      {l(label[0], label[1])} · {support.independentSourceCount} {sourcesLabel}
+      <span className="sr-only">. {l(description[0], description[1])}</span>
+    </p>
+  );
   return (
     <details className="mt-2 rounded-lg border bg-muted/15 text-xs leading-5">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 px-2.5 py-1.5 font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
@@ -372,35 +604,48 @@ function SummaryReferenceLinks({
 }
 
 function ReferenceLinks({
+  inline,
+  mobileActions,
   references,
   label,
 }: {
   references: DigestBrief["sections"][number]["paragraphs"][number]["references"];
+  mobileActions?: boolean;
   label?: string;
+  inline?: boolean;
 }) {
   const l = useLocalize();
 
   if (!references.length) return null;
 
-  return (
+  const links = (
     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs leading-5 text-muted-foreground" aria-label={label ?? l("Źródła akapitu", "Paragraph sources")}>
-      <span className="font-semibold text-foreground/60">{l("Źródła:", "Sources:")}</span>
+      {!mobileActions && <span className="font-semibold text-foreground/60">{l("Źródła:", "Sources:")}</span>}
       {references.map((reference) => (
-        <span key={reference.newsItemId} className="group inline-flex max-w-full flex-wrap items-center gap-1">
-        <a
-          key={reference.newsItemId}
-          href={reference.sourceUrl ?? `/news/${reference.newsItemId}?from=%2F`}
-          target={reference.sourceUrl ? "_blank" : undefined}
-          rel={reference.sourceUrl ? "noreferrer" : undefined}
-          title={reference.title}
-          className="inline-flex max-w-full items-center gap-1 rounded-full border border-border/80 bg-background px-2 py-0.5 transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-        >
-          <span className="max-w-[15rem] truncate">{reference.source}</span>
-          <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
-        </a>
-        <SourceActions itemId={reference.newsItemId} />
-        </span>
+        <div key={reference.newsItemId} className="group inline-flex max-w-full flex-wrap items-center gap-1">
+          <a
+            href={reference.sourceUrl ?? `/news/${reference.newsItemId}?from=%2F`}
+            target={reference.sourceUrl ? "_blank" : undefined}
+            rel={reference.sourceUrl ? "noreferrer" : undefined}
+            title={reference.title}
+            aria-label={mobileActions ? reference.source + " · " + reference.title : undefined}
+            className={mobileActions
+              ? "inline-flex min-h-11 min-w-11 max-w-full items-center gap-1 text-sm text-primary underline"
+              : "inline-flex max-w-full items-center gap-1 rounded-full border border-border/80 bg-background px-2 py-0.5 transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"}
+          >
+            <span className={mobileActions ? "min-w-0" : "min-w-0 max-w-[15rem] truncate"}>{reference.source}</span>
+            <ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+          </a>
+          <SourceActions itemId={reference.newsItemId} source={mobileActions ? reference.source : undefined} />
+        </div>
       ))}
     </div>
+  );
+  if (!mobileActions || inline) return links;
+  return (
+    <details className="group/expand mt-1">
+      <Disclosure>{label ?? l("Źródła", "Sources")} ({references.length})</Disclosure>
+      {links}
+    </details>
   );
 }

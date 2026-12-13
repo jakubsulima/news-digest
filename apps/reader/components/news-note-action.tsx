@@ -1,7 +1,7 @@
 "use client";
 
 import { NotebookPen } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { NoteComposer } from "@/components/note-composer";
 import { useLocalize } from "@/components/reader-locale-provider";
@@ -13,6 +13,7 @@ type NewsNoteActionProps = {
   buttonClassName?: string;
   buttonSize?: "sm" | "icon-sm" | "icon-lg";
   initialCount?: number;
+  draft?: string;
   count?: number;
   initialKind?: ReaderNoteKind;
   itemId: string;
@@ -24,6 +25,7 @@ export function NewsNoteAction({
   buttonClassName,
   buttonSize = "icon-lg",
   initialCount = 0,
+  draft,
   count: controlledCount,
   initialKind = "thought",
   itemId,
@@ -31,6 +33,7 @@ export function NewsNoteAction({
   showLabel = false,
 }: NewsNoteActionProps) {
   const l = useLocalize();
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [localCount, setCount] = useState(initialCount);
   const count = controlledCount ?? localCount;
@@ -40,14 +43,15 @@ export function NewsNoteAction({
       <Button
         type="button"
         variant="outline"
-        size={buttonSize}
+        ref={trigger}
+        size={showLabel ? "default" : buttonSize}
         className={cn("relative", buttonClassName)}
         title={l("Dodaj notatkę", "Add note")}
-        aria-label={l("Dodaj notatkę", "Add note")}
+        aria-label={showLabel ? undefined : l("Dodaj notatkę", "Add note")}
         onClick={() => setOpen(true)}
       >
         <NotebookPen fill={count ? "currentColor" : "none"} aria-hidden="true" />
-        {showLabel ? l("Notatka", "Note") : null}
+        {draft ? l("Do notatnika", "Add to notebook") : showLabel ? l("Notatka", "Note") : null}
         {!showLabel && count ? (
           <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">
             {count > 9 ? "9+" : count}
@@ -55,6 +59,8 @@ export function NewsNoteAction({
         ) : null}
       </Button>
       <NoteComposer
+        draft={draft}
+        finalFocus={trigger}
         initialKind={initialKind}
         newsItemId={itemId}
         open={open}

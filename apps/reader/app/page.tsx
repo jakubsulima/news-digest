@@ -71,7 +71,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   };
   return (
     <>
-      <AppNavbar email={user.email || "Reader"} signOut={signOut} />
+      <AppNavbar hideMobileBrand={!!page} email={user.email || "Reader"} signOut={signOut} />
       <main id="page-top" className="mx-auto w-full max-w-3xl px-4 pb-24 md:px-6 md:pt-5">
         {page ? (
           <Today key={user.id + locale + (day ?? "")} stream={stream?.result} initial={page} today={getWarsawDate()} panel={panel} />

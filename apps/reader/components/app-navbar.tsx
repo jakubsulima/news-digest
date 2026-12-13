@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 
 type AppNavbarProps = {
   email: string;
+  hideMobileBrand?: boolean;
   mobileContext?: string;
   signOut: () => Promise<void>;
 };
@@ -21,13 +22,13 @@ const NAV_ITEMS = [
   { href: "/settings", icon: Settings, labels: ["Ustawienia", "Settings"] },
 ] as const;
 
-export function AppNavbar({ email, mobileContext, signOut }: AppNavbarProps) {
+export function AppNavbar({ email, hideMobileBrand, mobileContext, signOut }: AppNavbarProps) {
   const l = useLocalize();
   const name = l("Przegląd dnia", "Daily News Digest");
   const newsHref = useRememberedNewsHref();
 
   return (
-    <header className="sticky top-0 z-50 border-b bg-background/92 backdrop-blur-xl supports-[backdrop-filter]:bg-background/78">
+    <header className={cn(hideMobileBrand && "max-md:hidden", "sticky top-0 z-50 border-b bg-background/92 backdrop-blur-xl supports-[backdrop-filter]:bg-background/78")}>
       <div className="mx-auto flex h-14 w-full max-w-5xl items-center gap-2 px-4 sm:h-16 sm:px-6">
         <Link
           href="/"
