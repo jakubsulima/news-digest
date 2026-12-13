@@ -1,3 +1,4 @@
+import { timed } from "./reader-timing";
 import "server-only";
 
 import type { Database, Json } from "./database.types";
@@ -298,27 +299,33 @@ export async function getReaderNewsItems(
 ) {
   const db = createSupabaseAdminClient();
   const saved = request.view === "saved";
-  const states = new Map<string, ReaderItemStateRow>();
-  for (let start = 0; ; start += 500) {
-    let query = db.from("reader_item_states").select("news_item_id,read_at,saved_at,archived_at").eq("user_id", userId);
-    if (saved) query = query.not("saved_at", "is", null);
-    const { data, error } = await query.order("news_item_id").range(start, start + 499);
-    if (error) throw error;
-    for (const state of data) states.set(state.news_item_id, state);
-    if (data.length < 500) break;
+  async function loadStates() {
+    const states = new Map<string, ReaderItemStateRow>();
+    for (let start = 0; ; start += 500) {
+      let query = db.from("reader_item_states").select("news_item_id,read_at,saved_at,archived_at").eq("user_id", userId);
+      if (saved) query = query.not("saved_at", "is", null);
+      const { data, error } = await query.order("news_item_id").range(start, start + 499);
+      if (error) throw error;
+      for (const state of data) states.set(state.news_item_id, state);
+      if (data.length < 500) break;
+    }
+    return states;
   }
   const items: NewsItemWithState[] = [];
   const latest = !saved && request.view !== "archived" && request.period === "latest";
-  const edition = latest
-    ? await db
-        .from("news_items")
-        .select("digest_date,run:raw_payload->>digestRunId")
-        .order("last_selected_at", { ascending: false, nullsFirst: false })
-        .order("digest_date", { ascending: false })
-        .order("id")
-        .limit(1)
-        .maybeSingle()
-    : null;
+  const [states, edition] = await Promise.all([
+    loadStates(),
+    latest
+      ? db
+          .from("news_items")
+          .select("digest_date,run:raw_payload->>digestRunId")
+          .order("last_selected_at", { ascending: false, nullsFirst: false })
+          .order("digest_date", { ascending: false })
+          .order("id")
+          .limit(1)
+          .maybeSingle()
+      : null,
+  ]);
   if (edition?.error) throw edition.error;
   const idsToRank = new Set([...states].filter(([, state]) => state.saved_at || state.archived_at).map(([id]) => id));
   if (saved && anchor) idsToRank.add(anchor);
@@ -367,13 +374,22 @@ export async function getReaderNewsItems(
 
 export async function hydrateReaderPage(userId: string, items: NewsItemWithState[]) {
   const db = createSupabaseAdminClient();
-  const rows: NewsItemRow[] = [];
-  for (const ids of supabaseInFilterBatches(items.map((i) => i.id))) {
-    const { data, error } = await db.from("news_items").select(NEWS_ITEM_COLUMNS).in("id", ids);
-    if (error) throw error;
-    rows.push(...data);
+  async function loadRows() {
+    const rows: NewsItemRow[] = [];
+    for (const ids of supabaseInFilterBatches(items.map((i) => i.id))) {
+      const { data, error } = await db.from("news_items").select(NEWS_ITEM_COLUMNS).in("id", ids);
+      if (error) throw error;
+      rows.push(...data);
+    }
+    return rows;
   }
-  const interactions = await getReaderNewsItemInteractions(userId, rows);
+  const refs = items.map(({ id, storyClusterId }) => ({ id, story_cluster_id: storyClusterId }));
+  const [rows, interactions] = await Promise.all([
+    timed("cards", loadRows()), timed("interactions", getReaderNewsItemInteractions(userId, refs)),
+  ]);
+  const clusters = new Map(refs.map(ref => [ref.id, ref.story_cluster_id]));
+  const changed = rows.filter(row => row.story_cluster_id !== clusters.get(row.id));
+  if (changed.length) Object.assign(interactions, await getReaderNewsItemInteractions(userId, changed));
   const byId = new Map(rows.map((row) => [row.id, row]));
   return items.map((item) => {
     const row = byId.get(item.id);
@@ -386,7 +402,7 @@ export async function hydrateReaderPage(userId: string, items: NewsItemWithState
           ),
           ...interactions[item.id],
         }
-      : item;
+      : null;
   });
 }
 

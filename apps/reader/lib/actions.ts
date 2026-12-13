@@ -203,6 +203,20 @@ export async function confirmSourceDiscovery(formData: FormData) {
   sourceSettingsRedirect(status, formData);
 }
 
+export async function saveReaderConfiguration(formData: FormData) {
+  const user = await requireCurrentReader();
+  const mode = formData.get("streamBrief");
+  const target = "/settings?settingsTab=configuration&status=";
+  if (mode !== "default" && mode !== "on" && mode !== "off") redirect(target + "configuration-error");
+  const { error } = await createSupabaseAdminClient()
+    .from("reader_digest_settings")
+    .upsert({ user_id: user.id, stream_brief: mode === "default" ? null : mode === "on" }, { onConflict: "user_id" });
+  if (error) redirect(target + "configuration-error");
+  revalidatePath("/");
+  revalidatePath("/settings");
+  redirect(target + "configuration-saved");
+}
+
 export async function saveReaderLocale(locale: ReaderLocale) {
   const user = await requireCurrentReader();
   if (locale !== "en" && locale !== "pl") return false;

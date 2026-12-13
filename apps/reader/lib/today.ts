@@ -1,3 +1,4 @@
+import { timed } from "./reader-timing";
 import "server-only";
 import { z } from "zod";
 import { getWarsawDate } from "./date-utils";
@@ -18,12 +19,16 @@ const pageOptions = z.object({
   tag: z.enum(["poland", "eu", "politics", "all"]).optional(),
   feed: z.enum(["geopolitics", "software", "business", "security", "ai", "all"]).optional(),
 });
-export async function getToday(userId: string, request: Request = {}) {
-  const db = createSupabaseAdminClient();
+function parseOptions(request: Request) {
   const options = pageOptions.parse(
     request.cursor ? JSON.parse(Buffer.from(request.cursor, "base64url").toString()) : request,
   );
   if (request.cursor && (!options.version || !options.date || !options.offset)) throw Error("Invalid page");
+  return options;
+}
+
+async function resolveEdition(options: ReturnType<typeof parseOptions>) {
+  const db = createSupabaseAdminClient();
   let latest = db.from("digest_publications").select("report_date,digest_run_id,published_at");
   if (options.version) latest = latest.eq("digest_run_id", options.version);
   if (options.date) latest = latest.eq("report_date", options.date);
@@ -34,13 +39,43 @@ export async function getToday(userId: string, request: Request = {}) {
     .maybeSingle();
   if (error) throw error;
   if (!edition) return null;
-  const { report_date: date, digest_run_id: version, published_at: until } = edition;
-  const [headings, profile, settings, previous, failures] = await Promise.all([
-    db.rpc("today_headings", { p_date: date, p_until: until }),
+  return { date: edition.report_date, version: edition.digest_run_id, until: edition.published_at, options };
+}
+
+export function startToday(
+  userId: string,
+  request: Request,
+  settingsRead?: ReturnType<typeof getReaderDigestSettings>,
+) {
+  const db = createSupabaseAdminClient();
+  const options = parseOptions(request);
+  const settings = settingsRead ?? timed("settings", getReaderDigestSettings(userId));
+  const edition = timed("edition", resolveEdition(options));
+  const profile =
     options.since === undefined
-      ? db.from("reader_profiles").select("last_today_at").eq("user_id", userId).maybeSingle()
-      : null,
-    getReaderDigestSettings(userId),
+      ? timed("visit", db.from("reader_profiles").select("last_today_at").eq("user_id", userId).maybeSingle())
+      : null;
+  const page = edition.then((selected) => selected && buildToday(userId, selected, settings, profile));
+  // Observe speculative reads even when there is no edition.
+  void Promise.allSettled([settings, profile]);
+  return { edition, page };
+}
+
+export function getToday(userId: string, request: Request = {}) {
+  return startToday(userId, request).page;
+}
+
+async function buildToday(
+  userId: string,
+  { date, version, until, options }: NonNullable<Awaited<ReturnType<typeof resolveEdition>>>,
+  settingsRead: ReturnType<typeof getReaderDigestSettings>,
+  profileRead: PromiseLike<{ data: { last_today_at: string | null } | null; error: unknown }> | null,
+) {
+  const db = createSupabaseAdminClient();
+  const [headings, profile, settings, previous, failures] = await Promise.all([
+    timed("headings", db.rpc("today_headings", { p_date: date, p_until: until })),
+    profileRead,
+    settingsRead,
     db
       .from("digest_publications")
       .select("report_date")
@@ -68,7 +103,7 @@ export async function getToday(userId: string, request: Request = {}) {
             refs.map((i) => i.id),
           )
       : null,
-    getReaderNewsItemInteractions(userId, refs),
+    timed("interactions", getReaderNewsItemInteractions(userId, refs)),
     refs.length
       ? db
           .from("reader_preference_signals")
@@ -99,7 +134,11 @@ export async function getToday(userId: string, request: Request = {}) {
       : null,
     items: items.map(({ sources, content_hash, score, translation_key, ...item }) => {
       const job = jobs?.data?.find((j) => j.key === translation_key);
-      const translation = (job?.state === "ready" ? job.result : null) as { title: string; summary: string; locale?: string } | null;
+      const translation = (job?.state === "ready" ? job.result : null) as {
+        title: string;
+        summary: string;
+        locale?: string;
+      } | null;
       const translating = job?.state === "pending" || job?.state === "running";
       const state = states?.data.find((row) => row.news_item_id === item.news_item_id);
       const feedback = interactions[item.news_item_id];

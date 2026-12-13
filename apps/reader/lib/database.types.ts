@@ -654,6 +654,7 @@ export type Database = {
           minimum_source_count: number;
           excluded_keywords: Json;
           require_major_security: boolean;
+          stream_brief: boolean | null;
           reader_locale: "pl" | "en";
           use_ai_summaries: boolean;
           readable_only: boolean;
@@ -679,6 +680,7 @@ export type Database = {
           minimum_source_count?: number;
           excluded_keywords?: Json;
           require_major_security?: boolean;
+          stream_brief?: boolean | null;
           reader_locale?: "pl" | "en";
           use_ai_summaries?: boolean;
           readable_only?: boolean;
@@ -704,6 +706,7 @@ export type Database = {
           minimum_source_count?: number;
           excluded_keywords?: Json;
           require_major_security?: boolean;
+          stream_brief?: boolean | null;
           reader_locale?: "pl" | "en";
           use_ai_summaries?: boolean;
           readable_only?: boolean;

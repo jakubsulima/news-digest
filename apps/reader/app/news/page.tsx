@@ -1,3 +1,4 @@
+import { renderSettings } from "@/lib/digest-settings";
 import { AppNavbar } from "@/components/app-navbar";
 import { NewsFeed } from "@/components/news-feed";
 import { PageHeader } from "@/components/page-header";
@@ -41,7 +42,7 @@ export default async function NewsPage({ searchParams }: NewsPageProps) {
     period: activePeriod,
     sort: activeSort,
     view: activeView,
-  }), getReaderLocale()]);
+  }, renderSettings(user.id)), getReaderLocale()]);
 
   return (
     <>

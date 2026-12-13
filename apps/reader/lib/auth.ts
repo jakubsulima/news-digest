@@ -1,3 +1,4 @@
+import { timed } from "./reader-timing";
 import "server-only";
 import { cache } from "react";
 
@@ -14,7 +15,7 @@ export const getCurrentReader = cache(async function getCurrentReader() {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await timed("auth", supabase.auth.getUser());
 
   if (!user || !isAllowedReaderEmail(user.email)) {
     return null;

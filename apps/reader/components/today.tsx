@@ -1,20 +1,88 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bookmark, ExternalLink, SlidersHorizontal } from "lucide-react";
 import { TodayBrief } from "./digest-brief";
 import { NewsNoteAction } from "./news-note-action";
 import { useLocalize, useReaderLocale } from "./reader-locale-provider";
-import { DigestRunPanel, type DigestRunPanelProps } from "./digest-run-panel";
+import { committedBrief, type BriefRevision, DigestRunPanel, type DigestRunPanelProps } from "./digest-run-panel";
 import { storyPreview, storyText } from "@/lib/story-text";
 import type { TodayPage, todayDetails } from "@/lib/today";
-import type { getLatestDigestBrief } from "@/lib/digest-brief";
+import type { StreamedBrief, getLatestDigestBrief } from "@/lib/digest-brief";
 import { localeTag } from "@/lib/reader-locale";
 import { READER_FEEDS } from "@/lib/feed-categories";
 
 type Item = TodayPage["items"][number];
 type Detail = NonNullable<Awaited<ReturnType<typeof todayDetails>>>;
-type Brief = Awaited<ReturnType<typeof getLatestDigestBrief>>;
+type Brief = Exclude<Awaited<StreamedBrief>, "error" | null>;
+type BriefRead = { fromServer?: boolean; version: string; revision?: string; result: StreamedBrief };
+
+async function fetchBrief(
+  version: string,
+  signal: AbortSignal,
+  committed: boolean,
+  attempts = committed ? 2 : 1,
+): StreamedBrief {
+  try {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      const response = await fetch("/api/today?brief=1&version=" + version, { signal });
+      if (!response.ok) throw Error();
+      const data: Awaited<ReturnType<typeof getLatestDigestBrief>> = await response.json();
+      if (data?.brief.digestRunId === version && data.brief.generationKind === "ai")
+        return { brief: data.brief, interactions: Promise.resolve(data.interactionsByNewsItemId) };
+      if (signal.aborted) return null;
+    }
+    return committed ? "error" : null;
+  } catch {
+    return "error";
+  }
+}
+
+function BriefSlot({
+  read,
+  total,
+  active,
+  onLoad,
+  retry,
+}: {
+  read: BriefRead;
+  total: number;
+  active: boolean;
+  onLoad: (value: Brief | null) => void;
+  retry: () => void;
+}) {
+  const l = useLocalize(),
+    locale = useReaderLocale();
+  const result = use(read.result);
+  const matching =
+    result && result !== "error" && result.brief.digestRunId === read.version && result.brief.locale === locale
+      ? result
+      : null;
+  useEffect(() => {
+    onLoad(matching);
+  }, [matching, onLoad]);
+  if (matching)
+    return <TodayBrief brief={matching.brief} interactionsByNewsItemId={matching.interactions} total={total} />;
+  return (
+    <p role="status" className="my-4 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
+      {result === "error" ? (
+        <>
+          {l("Nie udało się wczytać podsumowania.", "Could not load summary.")}{" "}
+          <button className="underline" onClick={retry}>
+            {l("Ponów", "Retry")}
+          </button>
+        </>
+      ) : result ? (
+        l("To wydanie nie ma polskiego podsumowania.", "This edition has no English summary.")
+      ) : active ? (
+        l("Podsumowanie w przygotowaniu.", "Preparing summary.")
+      ) : (
+        l("Brak podsumowania tego wydania.", "No summary for this edition.")
+      )}
+    </p>
+  );
+}
+
 const time = (at: string) =>
   new Date(at).toLocaleTimeString("pl-PL", { timeZone: "Europe/Warsaw", hour: "2-digit", minute: "2-digit" });
 const chip =
@@ -273,7 +341,7 @@ function readingAnchor() {
   return element ? { id: element.id, top: element.getBoundingClientRect().top } : null;
 }
 
-export function Today({ initial, today, panel }: { initial: TodayPage; today: string; panel: DigestRunPanelProps }) {
+export function Today({ initial, today, panel, stream }: { stream?: StreamedBrief; initial: TodayPage; today: string; panel: DigestRunPanelProps }) {
   const briefStatus = panel.initialRun?.briefJob?.status;
   const [expanded, setExpanded] = useState<string[]>([]);
   const [moreFilters, setMoreFilters] = useState(false);
@@ -293,22 +361,44 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
   const [page, setPage] = useState(initial);
   const [filters, setFilters] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<TodayPage | null>(null);
-  const [brief, setBrief] = useState<Brief>(null);
-  const [checked, setChecked] = useState("");
-  const [revision, setRevision] = useState(0);
+  const pendingRead = useRef<BriefRead | null>(null);
+  const [brief, setBrief] = useState<Brief | null>(null);
+  const onLoad = useCallback((value: Brief | null) => {
+    restore.current = readingAnchor();
+    setBrief(value);
+  }, []);
+  const initialCommit = committedBrief(panel.initialRun);
+  const revision = initialCommit?.runId === initial.version ? initialCommit.completedAt : undefined;
+  const [read, setRead] = useState<BriefRead | null>(() =>
+    stream ? { fromServer: true, version: initial.version, result: stream, revision } : null,
+  );
+  const [commits, setCommits] = useState<Record<string, string>>({});
+  const onBriefReady = useCallback(({ runId, completedAt }: BriefRevision) => {
+    setCommits((old) =>
+      old[runId] && Date.parse(old[runId]) >= Date.parse(completedAt) ? old : { ...old, [runId]: completedAt },
+    );
+  }, []);
+  const [legacyRevision, setLegacyRevision] = useState(0);
+  const request = useRef<AbortController | null>(null);
+  const reload = useCallback((version: string, revision?: string, attempts?: number) => {
+    request.current?.abort();
+    const c = new AbortController();
+    request.current = c;
+    setRead({ version, revision, result: fetchBrief(version, c.signal, !!revision, attempts) });
+  }, []);
   useEffect(() => {
-    function update() {
-      setRevision((v) => v + 1);
-    }
+    if (stream) return;
+    const update = () => setLegacyRevision((n) => n + 1);
     window.addEventListener("reader-brief-ready", update);
     return () => window.removeEventListener("reader-brief-ready", update);
-  }, []);
+  }, [stream]);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [back, setBack] = useState<{
     anchor: ReturnType<typeof readingAnchor>;
     expanded: string[];
-    brief: Brief;
+    brief: Brief | null;
+    read: BriefRead | null;
     page: TodayPage;
     filters: Record<string, string>;
   } | null>(null);
@@ -337,22 +427,46 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
     return () => document.removeEventListener("visibilitychange", mark);
   }, [version]);
   useEffect(() => {
-    const c = new AbortController();
-    fetch("/api/today?brief=1&version=" + version, { signal: c.signal })
-      .then((r) => r.json())
-      .then((result: Brief) => {
-        if (c.signal.aborted || result?.brief.digestRunId !== version || result.brief.generationKind !== "ai") return;
-        restore.current = readingAnchor();
-        setBrief(result);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!c.signal.aborted) setChecked(version);
-      });
-    return () => c.abort();
-  }, [version, briefStatus, revision]);
+    if (!read?.fromServer || !read.revision || read.version !== version) return;
+    let current = true;
+    void read.result.then((value) => {
+      if (current && value === null) reload(version, read.revision, 1);
+    });
+    return () => {
+      current = false;
+    };
+  }, [read, version, reload]);
+  useEffect(() => () => request.current?.abort(), [version]);
+  useEffect(() => {
+    if (!stream) reload(version);
+  }, [stream, version, briefStatus, legacyRevision, reload]);
+  useEffect(() => {
+    if (!stream) return;
+    const delivered = initial.version === version ? revision : undefined;
+    const signaled = commits[version];
+    const latest = signaled && (!delivered || Date.parse(signaled) > Date.parse(delivered)) ? signaled : delivered;
+    if (read?.version === version) {
+      const refreshed = initial.version === version && read.fromServer && read.result !== stream;
+      if (!latest && !refreshed) return;
+      if (latest && read.revision && Date.parse(read.revision) >= Date.parse(latest)) return;
+    }
+    if (initial.version === version && latest === delivered) {
+      request.current?.abort();
+      setRead({ fromServer: true, version, revision: delivered, result: stream });
+    } else reload(version, latest);
+  }, [stream, read, commits, version, initial.version, revision, reload]);
   useEffect(() => {
     if (initial.version === version || pending?.version === initial.version) return;
+    if (
+      stream &&
+      initial.date === page.date &&
+      initial.since === since.current &&
+      initial.featured &&
+      !Object.keys(filters).length
+    ) {
+      setPending(initial);
+      return;
+    }
     const c = new AbortController();
     fetch("/api/today?" + new URLSearchParams({ version: initial.version, since: since.current ?? "" }), {
       signal: c.signal,
@@ -369,7 +483,7 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
         if (!c.signal.aborted) setError(true);
       });
     return () => c.abort();
-  }, [initial.version, version, pending?.version]);
+  }, [initial, page.date, version, pending?.version, filters, stream]);
   async function load(next: Record<string, string>, append = false) {
     controller.current?.abort();
     const c = new AbortController();
@@ -460,6 +574,7 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
     <>
       <DigestRunPanel
         {...panel}
+        onBriefReady={stream ? onBriefReady : undefined}
         key={panel.initialRun?.id + ":" + panel.initialRun?.status + ":" + briefStatus}
         failures={page.failures}
         heading={
@@ -481,9 +596,11 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
             const anchor = readingAnchor();
             controller.current?.abort();
             setBusy(false);
-            setBack({ anchor, page, filters, expanded, brief });
+            setBack({ anchor, page, filters, expanded, brief, read: !read?.fromServer && !brief ? null : read });
             setExpanded([]);
             setBrief(null);
+            setRead(pendingRead.current?.version === pending.version ? pendingRead.current : null);
+            pendingRead.current = null;
             setMoreFilters(false);
             setFilters({});
             setPending(null);
@@ -502,10 +619,12 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
             setBusy(false);
             setPage(back.page);
             setFilters(back.filters);
+            pendingRead.current = read?.fromServer || brief ? read : null;
             setPending(page);
             setBack(null);
             setExpanded(back.expanded);
             setBrief(back.brief);
+            setRead(back.read);
             restore.current = back.anchor;
           }}
         >
@@ -515,21 +634,22 @@ export function Today({ initial, today, panel }: { initial: TodayPage; today: st
       {page.featured && page.dayTotal > 0 && (
         <section className="mt-5" aria-labelledby="top-stories">
           <div>
-            <h2 id="top-stories" className="text-sm font-bold uppercase tracking-wider">{l("Najważniejsze", "Top stories")}</h2>
+            <h2 id="top-stories" className="text-sm font-bold uppercase tracking-wider">
+              {l("Najważniejsze", "Top stories")}
+            </h2>
             {page.items.slice(0, featured).map(render)}
           </div>
-          {edition && brief ? (
-            <TodayBrief {...brief} total={page.dayTotal} />
-          ) : (
-            <p role="status" className="my-4 rounded-lg bg-muted/50 p-3 text-sm text-muted-foreground">
-              {checked !== version ||
-              (panel.initialRun?.id === version && ["running", "queued"].includes(panel.initialRun.status))
-                ? l("Podsumowanie w przygotowaniu.", "Preparing summary.")
-                : brief?.brief.digestRunId === version
-                  ? l("To wydanie nie ma polskiego podsumowania.", "This edition has no English summary.")
-                  : l("Brak podsumowania tego wydania.", "No summary for this edition.")}
-            </p>
-          )}
+          <Suspense fallback={<p role="status">{l("Podsumowanie w przygotowaniu.", "Preparing summary.")}</p>}>
+            {read?.version === version && (
+              <BriefSlot
+                read={read}
+                total={page.dayTotal}
+                active={panel.initialRun?.id === version && ["running", "queued"].includes(panel.initialRun.status)}
+                onLoad={onLoad}
+                retry={() => reload(version, read.revision)}
+              />
+            )}
+          </Suspense>
         </section>
       )}
       <div ref={filterBar} className="mt-4 scroll-mt-20">

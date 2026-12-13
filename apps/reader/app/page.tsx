@@ -1,6 +1,7 @@
+import { renderSettings } from "@/lib/digest-settings";
 import { z } from "zod";
 import { Today } from "@/components/today";
-import { getToday } from "@/lib/today";
+import { startToday } from "@/lib/today";
 import { getWarsawDate } from "@/lib/date-utils";
 import { RotateCcw } from "lucide-react";
 
@@ -11,7 +12,7 @@ import { DigestBriefCard } from "@/components/digest-brief";
 import { retryAiDigestBrief, retryDigestRun } from "@/lib/actions";
 import { requireCurrentReader } from "@/lib/auth";
 import { getDigestRunStatus } from "@/lib/digest-runs";
-import { fallbackDigestBriefFromNews, getLatestDigestBrief } from "@/lib/digest-brief";
+import { fallbackDigestBriefFromNews, getLatestDigestBrief, streamBrief } from "@/lib/digest-brief";
 import { getReaderFeedPage } from "@/lib/reader-feed";
 import { localeTag, localize } from "@/lib/reader-locale";
 import { getReaderLocale } from "@/lib/reader-locale-server";
@@ -35,10 +36,17 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   if (process.env.READER_TODAY === "off" || (preview?.length && !preview.includes(user.email?.toLowerCase() ?? "")))
     return legacyHome(user);
   const day = z.iso.date().safeParse((await searchParams).day).data;
-  const [page, locale, digestRun] = await Promise.all([
-    getToday(user.id, { date: day }),
+  const settings = renderSettings(user.id);
+  const { edition, page: pageRead } = startToday(user.id, { date: day }, settings);
+  const [page, locale, digestRun, stream] = await Promise.all([
+    pageRead,
     getReaderLocale(),
     getDigestRunStatus(),
+    settings.then(({ streamBrief: preference }) => {
+      if (!(preference ?? (process.env.READER_STREAM_BRIEF === "1"))) return undefined;
+      // Keep the content promise nested so the list never awaits the summary.
+      return { result: edition.then(selected => selected && streamBrief(user.id, selected)).catch(() => "error" as const) };
+    }),
   ]);
   const retry =
     digestRun?.status === "failed"
@@ -66,7 +74,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <AppNavbar email={user.email || "Reader"} signOut={signOut} />
       <main id="page-top" className="mx-auto w-full max-w-3xl px-4 pb-24 md:px-6 md:pt-5">
         {page ? (
-          <Today key={user.id + (day ?? "")} initial={page} today={getWarsawDate()} panel={panel} />
+          <Today key={user.id + locale + (day ?? "")} stream={stream?.result} initial={page} today={getWarsawDate()} panel={panel} />
         ) : (
           <>
             <DigestRunPanel
@@ -98,7 +106,7 @@ async function legacyHome(user:Awaited<ReturnType<typeof requireCurrentReader>>)
       period: "latest",
       sort: "for-you",
       view: "all",
-    }),
+    }, renderSettings(user.id)),
     getReaderLocale(),
   ]);
   const allInitialItems = Object.values(feedPage.grouped).flat();
