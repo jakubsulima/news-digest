@@ -1,5 +1,6 @@
 import { timed } from "./reader-timing";
 import "server-only";
+import { dayHeadings } from "./day-headings";
 import { z } from "zod";
 import { getWarsawDate } from "./date-utils";
 import { getReaderDigestSettings } from "./digest-settings";
@@ -8,7 +9,13 @@ import { createSupabaseAdminClient } from "./supabase";
 import { storyFact } from "./story-text";
 import { dayPage, mergeDay, type DayFilter, type Publication } from "./today-model";
 
-type Request = DayFilter & { date?: string; version?: string; since?: string | null; cursor?: string };
+type Request = DayFilter & {
+  continuation?: boolean;
+  date?: string;
+  version?: string;
+  since?: string | null;
+  cursor?: string;
+};
 const pageOptions = z.object({
   date: z.iso.date().optional(),
   version: z.uuid().optional(),
@@ -27,8 +34,25 @@ function parseOptions(request: Request) {
   return options;
 }
 
-async function resolveEdition(options: ReturnType<typeof parseOptions>) {
+async function resolveEdition(options: ReturnType<typeof parseOptions> & { continuation: boolean }) {
   const db = createSupabaseAdminClient();
+  if (process.env.READER_DAY_CACHE === "1") {
+    const { data, error } = await db.rpc("reader_edition_v1", {
+      p_date: options.date ?? null,
+      p_run: options.version ?? null,
+    });
+    if (error) throw error;
+    const edition = data[0];
+    return edition
+      ? {
+          date: edition.report_date,
+          version: edition.digest_run_id,
+          until: edition.published_at,
+          revision: edition.revision,
+          options,
+        }
+      : null;
+  }
   let latest = db.from("digest_publications").select("report_date,digest_run_id,published_at");
   if (options.version) latest = latest.eq("digest_run_id", options.version);
   if (options.date) latest = latest.eq("report_date", options.date);
@@ -39,7 +63,13 @@ async function resolveEdition(options: ReturnType<typeof parseOptions>) {
     .maybeSingle();
   if (error) throw error;
   if (!edition) return null;
-  return { date: edition.report_date, version: edition.digest_run_id, until: edition.published_at, options };
+  return {
+    date: edition.report_date,
+    version: edition.digest_run_id,
+    until: edition.published_at,
+    revision: undefined,
+    options,
+  };
 }
 
 export function startToday(
@@ -48,7 +78,7 @@ export function startToday(
   settingsRead?: ReturnType<typeof getReaderDigestSettings>,
 ) {
   const db = createSupabaseAdminClient();
-  const options = parseOptions(request);
+  const options = { ...parseOptions(request), continuation: !!request.cursor && request.continuation === true };
   const settings = settingsRead ?? timed("settings", getReaderDigestSettings(userId));
   const edition = timed("edition", resolveEdition(options));
   const profile =
@@ -67,28 +97,38 @@ export function getToday(userId: string, request: Request = {}) {
 
 async function buildToday(
   userId: string,
-  { date, version, until, options }: NonNullable<Awaited<ReturnType<typeof resolveEdition>>>,
+  { date, version, until, revision, options }: NonNullable<Awaited<ReturnType<typeof resolveEdition>>>,
   settingsRead: ReturnType<typeof getReaderDigestSettings>,
   profileRead: PromiseLike<{ data: { last_today_at: string | null } | null; error: unknown }> | null,
 ) {
   const db = createSupabaseAdminClient();
   const [headings, profile, settings, previous, failures] = await Promise.all([
-    timed("headings", db.rpc("today_headings", { p_date: date, p_until: until })),
+    timed(
+      "headings",
+      dayHeadings({ date, version, until, revision }, async () => {
+        const { data, error } = await db.rpc("today_headings", { p_date: date, p_until: until });
+        if (error) throw error;
+        return data as Publication[];
+      }),
+    ),
     profileRead,
     settingsRead,
-    db
-      .from("digest_publications")
-      .select("report_date")
-      .lt("report_date", date)
-      .order("report_date", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    db.from("source_run_observations").select("source_name").eq("digest_run_id", version).eq("status", "failed"),
+    options.continuation
+      ? null
+      : db
+          .from("digest_publications")
+          .select("report_date")
+          .lt("report_date", date)
+          .order("report_date", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+    options.continuation
+      ? null
+      : db.from("source_run_observations").select("source_name").eq("digest_run_id", version).eq("status", "failed"),
   ]);
-  if (headings.error || profile?.error || previous.error || failures.error)
-    throw headings.error || profile?.error || previous.error || failures.error;
+  if (profile?.error || previous?.error || failures?.error) throw profile?.error || previous?.error || failures?.error;
   const since = options.since === undefined ? (profile?.data?.last_today_at ?? null) : options.since;
-  const stories = mergeDay(headings.data as Publication[], date, since);
+  const stories = mergeDay(headings, date, since);
   const { items, next, ...page } = dayPage(stories, options, settings.feedTargets);
   const refs = items.map((i) => ({ id: i.news_item_id, story_cluster_id: i.story_cluster_id }));
   const keys = items.flatMap((s) => (s.translation_key ? [s.translation_key] : []));
@@ -126,9 +166,9 @@ async function buildToday(
     version,
     since,
     dayTotal: stories.length,
-    previous: previous.data?.report_date,
+    previous: previous?.data?.report_date,
     firstVisit: !since || getWarsawDate(new Date(since)) < date,
-    failures: failures.data.map((i) => i.source_name),
+    failures: failures?.data?.map((i) => i.source_name) ?? [],
     cursor: next
       ? Buffer.from(JSON.stringify({ ...filter, date, version, since, offset: next })).toString("base64url")
       : null,
@@ -179,35 +219,45 @@ async function buildToday(
 }
 export type TodayPage = NonNullable<Awaited<ReturnType<typeof getToday>>>;
 
+export type TodayContinuation = Pick<TodayPage, "items" | "cursor" | "version">;
+
 export async function todayDetails(run: string, id: string) {
   const db = createSupabaseAdminClient();
   const { data, error } = await db
     .from("digest_publications")
-    .select("card,published_at,story_cluster_id,translation_key")
+    .select("published_at,story_cluster_id,translation_key")
     .eq("digest_run_id", run)
     .eq("news_item_id", id)
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const translation = data.translation_key
-    ? await db
-        .from("digest_card_jobs")
-        .select("result")
-        .eq("key", data.translation_key)
-        .eq("state", "ready")
-        .maybeSingle()
-    : null;
-  const { data: history, error: historyError } = await db
-    .from("digest_publications")
-    .select("card,published_at")
-    .eq("story_cluster_id", data.story_cluster_id)
-    .lte("published_at", data.published_at)
-    .order("published_at", { ascending: false });
+  const [translation, { data: history, error: historyError }] = await Promise.all([
+    data.translation_key
+      ? db.from("digest_card_jobs").select("result").eq("key", data.translation_key).eq("state", "ready").maybeSingle()
+      : null,
+    process.env.READER_DAY_CACHE === "1"
+      ? db.rpc("reader_story_history_v1", { p_run: run, p_id: id })
+      : db
+          .from("digest_publications")
+          .select(
+            "published_at,title:card->>title,summary:card->>summary,source:card->>source,source_url:card->>source_url,source_variants:card->source_variants",
+          )
+          .eq("story_cluster_id", data.story_cluster_id)
+          .lte("published_at", data.published_at)
+          .order("published_at", { ascending: false }),
+  ]);
   if (historyError) throw historyError;
-  const versions = history.map((row) => {
-    const card = row.card as Record<string, import("./database.types").Json>;
+  type History = {
+    published_at: string;
+    title: string;
+    summary: string;
+    source: string;
+    source_url: string | null;
+    source_variants: import("./database.types").Json;
+  };
+  const versions = (history as History[]).map((card) => {
     return {
-      at: row.published_at,
+      at: card.published_at,
       title: String(card.title),
       summary: String(card.summary),
       source: String(card.source),
@@ -215,6 +265,7 @@ export async function todayDetails(run: string, id: string) {
       variants: sourceVariantsFromJson(card.source_variants),
     };
   });
+  if (!versions.length) return null;
   return {
     translation: (translation?.data?.result as { summary: string } | null)?.summary,
     current: versions[0],

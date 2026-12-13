@@ -126,7 +126,7 @@ it.each(["v1", "v2"] as const)("matches the full profile ranking, groups, counts
   >);
   vi.mocked(getFeedbackProfileForUser).mockResolvedValue(rich);
   vi.mocked(getReaderNewsItems).mockResolvedValue(rows);
-  vi.mocked(hydrateReaderPage).mockImplementation(async (_user, items) => items);
+  vi.mocked(hydrateReaderPage).mockImplementation(async (_user, items) => items.map(item => rows.find(row => row.id === item.id)!));
   for (const sort of ["for-you", "latest", "top"] as const) {
     const ranked = rankReaderItems(rows, rich, sort, previousVisitAt, Date.parse(rankedAt), mode);
     const selection = {

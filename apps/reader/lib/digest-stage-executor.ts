@@ -1,4 +1,5 @@
 import "server-only";
+import { timed } from "./reader-timing";
 
 import {processCardJobs} from "./card-descriptions";
 import { runStageForRun } from "./digest-builder/stage-registry";
@@ -35,9 +36,16 @@ async function advanceV2(run: Awaited<ReturnType<typeof getDigestRunById>> & {})
   const leaseToken = stage.lease_token;
   if (!leaseToken) throw new Error("Claim returned no lease token.");
   try {
-    const result = await runStageForRun(stage, run.id, Date.now() + 100_000);
+    const previous = run.stages.find(row => row.id === stage.id);
+    const ready = Math.max(Date.parse(previous?.updated_at ?? run.created_at),
+      ...run.stages.map(row => Date.parse(row.finished_at ?? "") || 0));
+    if (process.env.READER_TIMINGS === "1") console.info(JSON.stringify({
+      phase: "digest.wait." + stage.stage_name, duration: Math.max(0, Date.parse(stage.started_at!) - ready),
+      attempt: stage.attempt_count,
+    }));
+    const result = await timed("digest.work." + stage.stage_name, runStageForRun(stage, run.id, Date.now() + 100_000));
     if (result.aiBrief) {
-      const commit = await rpc("commit_digest_brief", { p_kind: result.aiBrief.kind, p_lease_token: leaseToken, p_reason: result.aiBrief.reason, p_run_id: run.id, p_summary: result.aiBrief.brief });
+      const commit = await timed("digest.commit.ai", rpc("commit_digest_brief", { p_kind: result.aiBrief.kind, p_lease_token: leaseToken, p_reason: result.aiBrief.reason, p_run_id: run.id, p_summary: result.aiBrief.brief }));
       if (commit.error || commit.data !== true) throw commit.error || new Error("AI result commit lost its lease.");
     } else if (!result.committed) {
       const finish = await rpc("finish_digest_stage", { p_error: null, p_lease_token: leaseToken, p_metrics: result.metrics ?? {}, p_next_attempt_at: result.nextAttemptAt ?? null, p_stage_id: stage.id, p_status: result.complete === false ? "queued" : "succeeded" });

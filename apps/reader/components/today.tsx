@@ -59,6 +59,7 @@ function BriefSlot({
       ? result
       : null;
   useEffect(() => {
+    if (matching) performance.mark("reader.brief.rendered");
     onLoad(matching);
   }, [matching, onLoad]);
   if (matching)
@@ -492,18 +493,21 @@ export function Today({ initial, today, panel, stream }: { stream?: StreamedBrie
     setError(false);
     try {
       const params = new URLSearchParams(
-        append ? { cursor: page.cursor! } : { ...next, version, since: since.current ?? "" },
+        append ? { cursor: page.cursor!, continuation: '1' } : { ...next, version, since: since.current ?? "" },
       );
       const result = await fetch("/api/today?" + params, { signal: c.signal });
       if (!result.ok) throw Error();
-      const update: TodayPage = await result.json();
+      const update: TodayPage | import('@/lib/today').TodayContinuation = await result.json();
+      if (append && update.version !== page.version) throw Error();
       if (c.signal.aborted) return;
-      setPage(append ? { ...page, cursor: update.cursor, items: [...page.items, ...update.items] } : update);
+      if (append) setPage({ ...page, cursor: update.cursor, items: [...page.items, ...update.items] });
+      else if ('date' in update) setPage(update);
+      else throw Error();
       setFilters(next);
       if (!append) {
         setExpanded([]);
         requestAnimationFrame(() => {
-          if (update.featured) window.scrollTo(0, 0);
+          if ("featured" in update && update.featured) window.scrollTo(0, 0);
           else filterBar.current?.scrollIntoView();
         });
       }

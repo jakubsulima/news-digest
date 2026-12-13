@@ -209,6 +209,7 @@ export function DigestBriefCard({ brief, canRetryAi = false, interactionsByNewsI
 
 export function TodayBrief({ brief, interactionsByNewsItemId, total }: Pick<DigestBriefProps, "brief"> & { total: number; interactionsByNewsItemId: Interactions | Promise<Interactions> }) {
   const l = useLocalize();
+  const [opened, setOpened] = useState(false);
   const coverage = new Set([
     ...brief.highlights.map(h => h.newsItemId),
     ...brief.sections.flatMap(s => s.paragraphs.flatMap(p => p.references.map(r => r.newsItemId))),
@@ -226,11 +227,11 @@ export function TodayBrief({ brief, interactionsByNewsItemId, total }: Pick<Dige
           {l("Zakres", "Coverage")} · {coverage} / {total}
         </p>}
         {(brief.sections.length > 0 || brief.watchlist.length > 0) && (
-          <details className="mt-3">
+          <details className="mt-3" onToggle={event => { if (event.currentTarget.open) setOpened(true); }}>
             <summary className="cursor-pointer text-sm font-medium text-primary">
               {l("Pełna analiza i co obserwować", "Full analysis and what to watch")} · {brief.readingTimeMinutes} min
             </summary>
-            <div className="mt-5"><BriefAnalysis brief={brief} /></div>
+            {opened && <div className="mt-5"><BriefAnalysis brief={brief} /></div>}
           </details>
         )}
       </section>

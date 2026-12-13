@@ -16,6 +16,7 @@ type NewsItemActionsProps = {
   isSaved: boolean;
   onStateChange?: (state: ItemActionState) => void;
   showLabels?: boolean;
+  saveOnly?: boolean;
 };
 
 type ItemAction = "read" | "saved";
@@ -43,6 +44,7 @@ export function NewsItemActions({
   isSaved,
   onStateChange,
   showLabels = false,
+  saveOnly = false,
 }: NewsItemActionsProps) {
   const l = useLocalize();
   const propState: ItemActionState = {
@@ -101,7 +103,7 @@ export function NewsItemActions({
 
   return (
     <div className={cn("flex items-center gap-1.5", className)}>
-      <Button
+      {!saveOnly && <Button
         variant="outline"
         size={buttonSize}
         className={buttonClassName}
@@ -119,7 +121,7 @@ export function NewsItemActions({
           <Eye aria-hidden="true" />
         )}
         {showLabels ? <span>{state.read ? l("Przeczytane", "Read") : l("Oznacz jako przeczytane", "Mark as read")}</span> : null}
-      </Button>
+      </Button>}
       <Button
         variant="outline"
         size={buttonSize}

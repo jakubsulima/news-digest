@@ -13,6 +13,9 @@ function instrument() {
   new PerformanceObserver((list) => {
     for (const entry of list.getEntries()) if (!entry.hadRecentInput) marks.cls += entry.value;
   }).observe({ type: "layout-shift", buffered: true });
+  new PerformanceObserver((list) => {
+    for (const entry of list.getEntries()) marks.lcp = entry.startTime;
+  }).observe({ type: "largest-contentful-paint", buffered: true });
   function frame() {
     const cards = document.querySelectorAll("article[id^=story-]");
     const heading = document.querySelector('section[aria-labelledby="top-stories"] section h2');
@@ -125,6 +128,13 @@ async function run(browser, storageState, iteration, scenario) {
   await nav("news", "news");
   await nav("history", "news?period=history&sort=latest");
   const titles = page.locator('[data-slot="card-title"] a');
+  await phase("scroll20", async () => {
+    const start = performance.now();
+    await titles.nth(9).scrollIntoViewIfNeeded();
+    await titles.nth(19).scrollIntoViewIfNeeded();
+    await titles.nth(19).waitFor();
+    return { duration: performance.now() - start, ...(await page.evaluate(() => window.measurements)) };
+  });
   for (let i = 2; i <= 5; i++) await interaction("page" + i, "Wczytaj więcej", titles.nth(i * 20 - 1));
   const expected = [...rows].sort(
     (a, b) => Date.parse(b.published_at) - Date.parse(a.published_at) || a.id.localeCompare(b.id),
@@ -135,6 +145,26 @@ async function run(browser, storageState, iteration, scenario) {
     actual.every((title, index) => title === expected[index].title),
     "history order changed",
   );
+  if (process.env.CHECK_READER) {
+    const card = page.locator("[data-news-id]").nth(90);
+    const id = await card.getAttribute("data-news-id");
+    const link = card.locator('a[href^="/news/"]').first();
+    await link.scrollIntoViewIfNeeded();
+    // Capture the same navigation state even though the fixture has no article archive.
+    await link.evaluate((node) => {
+      node.addEventListener("click", (event) => event.preventDefault(), { once: true });
+      node.click();
+    });
+    let requests = 0;
+    page.on("request", (r) => {
+      if (r.url().includes("/api/news-feed?")) requests++;
+    });
+    await page.reload();
+    await page.locator('[data-news-id="' + id + '"]').waitFor();
+    assert.equal(requests, 1);
+    await page.getByRole("button", { name: "Wczytaj poprzednie" }).click();
+    await page.getByText(expected[60].title, { exact: true }).first().waitFor();
+  }
   await page.close();
 }
 function report() {
@@ -169,6 +199,19 @@ server.listen(54321, "127.0.0.1", async () => {
     const storage = await login.context().storageState();
     state.generated = state.wholeDay = true;
     if (process.env.CHECK_READER) {
+      const initial = await (await login.request.get(base + "api/today")).json();
+      assert(initial.cursor);
+      const continuation = base + "api/today?cursor=" + initial.cursor;
+      state.trace.length = 0;
+      const compact = await (await login.request.get(continuation + "&continuation=1")).json();
+      assert.deepEqual(Object.keys(compact).sort(), ["cursor", "items", "version"]);
+      assert.equal(compact.version, initial.version);
+      assert.equal(state.trace.filter((event) => event.path === "digest_publications").length, 1);
+      assert(!state.trace.some((event) => event.path === "source_run_observations"));
+      const legacy = await (await login.request.get(continuation)).json();
+      assert.deepEqual(legacy.items, compact.items);
+      assert(Array.isArray(legacy.failures));
+      assert.equal((await login.request.get(base + "api/news-feed?cursor=v2.broken")).status(), 409);
       // Isolate server renders from link prefetches, visit writes and exposure events.
       for (const path of ["", "news", "news?period=history&sort=latest"]) {
         state.trace.length = 0;
@@ -194,6 +237,19 @@ server.listen(54321, "127.0.0.1", async () => {
       assert.equal(data.previousVisitAt, null);
       assert.equal(data.totalCount, 0);
       assert(!state.trace.some((event) => event.path === "reader_profiles"));
+      for (const locale of ["en", "pl"]) {
+        state.readerLocale = locale;
+        const check = await browser.newPage({ storageState: storage, viewport: { width: 1280, height: 850 } });
+        check.setDefaultTimeout(9000);
+        await check.goto(base + "news?period=history&sort=latest");
+        const firstCard = check.locator("[data-news-id]").first();
+        await firstCard
+          .getByRole("button", { name: locale === "en" ? "More stories like this" : "Więcej takich newsów" })
+          .waitFor();
+        await check.setViewportSize({ width: 390, height: 844 });
+        await firstCard.getByRole("button", { name: locale === "en" ? "Save" : "Zapisz", exact: true }).waitFor();
+        await check.close();
+      }
     }
     await login.close();
     for (const delay of [0, 50]) {

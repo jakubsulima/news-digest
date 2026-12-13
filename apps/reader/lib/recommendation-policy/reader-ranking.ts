@@ -1,3 +1,4 @@
+import { explore } from "../exploration";
 import { readerScore } from "./scoring";
 import type { ReaderRecommendationCandidate, ReaderRecommendationDecision } from "./types";
 
@@ -53,13 +54,10 @@ export function rankReaderRecommendations(
         right.candidate.editorialScore - left.candidate.editorialScore ||
         stableHash(`${dateKey}:${left.candidate.id}`) - stableHash(`${dateKey}:${right.candidate.id}`),
     );
-    for (let slot = 9; slot < ordered.length; slot += 10) {
-      const candidate = exploration.find((item) => ordered.indexOf(item) > slot && item.preference >= 0);
-      if (!candidate) continue;
-      const candidateIndex = ordered.indexOf(candidate);
-      [ordered[slot], ordered[candidateIndex]] = [ordered[candidateIndex], ordered[slot]];
-      explorationIds.add(candidate.candidate.id);
-    }
+    explore(ordered, exploration.filter(item => item.preference >= 0), item => {
+      explorationIds.add(item.candidate.id);
+      return item;
+    });
   }
 
   return ordered.map<ReaderRecommendationDecision>((item, modelRank) => {

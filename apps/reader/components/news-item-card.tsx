@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, ExternalLink, Info, MoreHorizontal, ShieldCheck } from "lucide-react";
 
@@ -12,7 +12,7 @@ import { NewsItemActions } from "@/components/news-item-actions";
 import { NewsNoteAction } from "@/components/news-note-action";
 import { useLocalize, useReaderLocale } from "@/components/reader-locale-provider";
 import type { NewsItemWithState } from "@/lib/news";
-import type { RankedNewsItem } from "@/lib/reader-feed-ranking";
+import type { ReaderListItem } from "@/lib/reader-feed";
 import type { FeedbackReason, FeedbackSentiment } from "@/lib/reader-feedback";
 import { localeTag, type ReaderLocale } from "@/lib/reader-locale";
 import { newsDetailHref } from "@/lib/news-navigation";
@@ -24,7 +24,7 @@ const DISPLAY_TIME_ZONE = "Europe/Warsaw";
 
 type NewsItemCardProps = {
   density?: "comfortable" | "compact";
-  item: NewsItemWithState | RankedNewsItem;
+  item: NewsItemWithState | ReaderListItem;
   onFastRead?: () => void;
   onFeedbackChange?: (itemId: string, feedback: FeedbackSentiment | null, reason: FeedbackReason | null) => void;
   onItemStateChange?: (
@@ -105,6 +105,16 @@ export function NewsItemCard({
   const [expanded, setExpanded] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
+  const [desktopActions, setDesktopActions] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 48rem)");
+    function mountActions() {
+      if (media.matches) setDesktopActions(true);
+    }
+    mountActions();
+    media.addEventListener("change", mountActions);
+    return () => media.removeEventListener("change", mountActions);
+  }, []);
   const [noteCount, setNoteCount] = useState(item.noteCount);
   const isRead = Boolean(item.readAt);
   const isSaved = Boolean(item.savedAt);
@@ -260,9 +270,9 @@ export function NewsItemCard({
         </div>
 
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t pt-2.5">
-          <NewsItemActions className="md:hidden [&>button:first-child]:hidden" itemId={item.id} isRead={isRead} isSaved={isSaved} onStateChange={handleItemStateChange}/>
-          <div className="hidden md:block">
-            <NewsItemFeedbackActions
+          <NewsItemActions saveOnly className="md:hidden" itemId={item.id} isRead={isRead} isSaved={isSaved} onStateChange={handleItemStateChange}/>
+          <div className="hidden md:block md:min-h-8">
+            {desktopActions && <NewsItemFeedbackActions
               buttonSize="sm"
               buttonClassName="h-8 border-transparent bg-muted/55 px-2.5 hover:bg-muted focus-visible:border-transparent"
               itemId={item.id}
@@ -270,11 +280,11 @@ export function NewsItemCard({
               feedbackReason={item.feedbackReason}
               showLabels
               onFeedbackChange={(feedback, reason) => onFeedbackChange?.(item.id, feedback, reason)}
-            />
+            />}
           </div>
 
           <div className="ml-auto flex items-center gap-1">
-            {hasExplanation ? (
+            {desktopActions && hasExplanation ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -296,7 +306,7 @@ export function NewsItemCard({
               {l("Szczegóły wyboru", "Selection details")}
               <ChevronRight className="size-3.5" aria-hidden="true" />
             </Link>
-            <Button
+            {desktopActions && <Button
               type="button"
               variant="ghost"
               size="sm"
@@ -308,7 +318,7 @@ export function NewsItemCard({
             >
               <MoreHorizontal aria-hidden="true" />
               {l("Akcje", "Actions")}
-            </Button>
+            </Button>}
           </div>
         </div>
 

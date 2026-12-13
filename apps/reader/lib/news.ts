@@ -292,6 +292,17 @@ export async function getReaderNewsItemInteractions(
 const RANKING_COLUMNS =
   "id,story_cluster_id,digest_date,title,summary,source,category,editorial_score,selection_score,first_selected_at,last_selected_at,last_material_change_at,changed_fields,source_count,topic_tags,entity_tags,published_at,run:raw_payload->>digestRunId,identity:raw_payload->>readerSourceId";
 
+export type RankingRow = Omit<NewsItemRow, "external_id" | "source_url" | "source_variants" | "importance_score" | "raw_payload"> &
+  { run: unknown; identity: unknown };
+
+export function rankingCandidate(row: RankingRow, state?: ReaderItemStateRow) {
+  return newsItemWithState({
+    ...row, external_id: "", source_url: "", source_variants: [], importance_score: null,
+    raw_payload: { digestRunId: typeof row.run === "string" ? row.run : null,
+      score: { components: { readerSourceId: typeof row.identity === "string" ? row.identity : null } } },
+  }, state, null);
+}
+
 export async function getReaderNewsItems(
   userId: string,
   request: { period: string; view: string },
@@ -351,20 +362,7 @@ export async function getReaderNewsItems(
       for (const row of data) {
         if (seen.has(row.id)) continue;
         seen.add(row.id);
-        items.push(
-          newsItemWithState(
-            {
-              ...row,
-              external_id: "",
-              source_url: "",
-              source_variants: [],
-              importance_score: null,
-              raw_payload: { digestRunId: row.run, score: { components: { readerSourceId: row.identity } } },
-            },
-            states.get(row.id),
-            null,
-          ),
-        );
+        items.push(rankingCandidate(row, states.get(row.id)));
       }
       if (data.length < 500) break;
     }
@@ -372,7 +370,7 @@ export async function getReaderNewsItems(
   return items;
 }
 
-export async function hydrateReaderPage(userId: string, items: NewsItemWithState[]) {
+export async function hydrateReaderPage(userId: string, items: Pick<NewsItemWithState, "id" | "storyClusterId" | "savedAt" | "readAt" | "archivedAt">[]) {
   const db = createSupabaseAdminClient();
   async function loadRows() {
     const rows: NewsItemRow[] = [];

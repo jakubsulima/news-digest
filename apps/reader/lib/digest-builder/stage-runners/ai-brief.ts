@@ -1,4 +1,5 @@
 import "server-only";
+import { timed } from "../../reader-timing";
 
 import { fallbackDigestBrief, generateDigestBriefWithNvidia } from "../../ai-summary";
 import { materializeBrief, type BriefInput } from "../../digest-brief-job";
@@ -42,9 +43,9 @@ export const runAiBriefStage: StageRunner = async ({ digestRunId, stage, deadlin
     && Array.isArray(previousReport.hardErrors)
     ? previousReport.hardErrors.filter((error): error is string => typeof error === "string").map(error => error.slice(0, 240)).join("\n")
     : undefined;
-  const generation = input.version === 2 && input.provider === "openai"
-    ? await generateDigestBriefWithLuna({ input, repairInstructions, attempt, previousErrorCode: job.last_error_code, timeoutMs: Math.min(60_000, remainingMs) })
-    : await generateDigestBriefWithNvidia({ locale: input.locale, articles: input.articles, attempt, repairInstructions: job.validation_report ? JSON.stringify(job.validation_report) : undefined, interestProfile: input.interestProfile, timeoutMs: Math.min(60_000, remainingMs) });
+  const generation = await timed("digest.provider", input.version === 2 && input.provider === "openai"
+    ? generateDigestBriefWithLuna({ input, repairInstructions, attempt, previousErrorCode: job.last_error_code, timeoutMs: Math.min(60_000, remainingMs) })
+    : generateDigestBriefWithNvidia({ locale: input.locale, articles: input.articles, attempt, repairInstructions: job.validation_report ? JSON.stringify(job.validation_report) : undefined, interestProfile: input.interestProfile, timeoutMs: Math.min(60_000, remainingMs) }));
 
   const report = generation.validationReport ?? { valid: false, hardErrors: [generation.errorCode || "generation_failed"], warnings: [] };
   const providerMetrics = "metrics" in generation && generation.metrics ? generation.metrics : {};
