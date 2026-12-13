@@ -84,7 +84,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               <Newspaper aria-hidden="true" className="size-5" />
             </span>
             <div>
-              <CardTitle className="text-xl">Daily News Digest</CardTitle>
+              <CardTitle className="text-xl">{localize(locale, "Przegląd dnia", "Daily News Digest")}</CardTitle>
               <CardDescription className="mt-1">{localize(locale, "Twój spokojny, prywatny przegląd najważniejszych wiadomości.", "Your calm, private overview of the day's most important news.")}</CardDescription>
             </div>
           </div>

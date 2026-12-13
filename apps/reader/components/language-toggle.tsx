@@ -2,7 +2,8 @@
 
 import { Languages } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { saveReaderLocale } from "@/lib/actions";
+import { useState, useTransition } from "react";
 
 import { useLocalize, useReaderLocale } from "@/components/reader-locale-provider";
 import { Button } from "@/components/ui/button";
@@ -20,12 +21,20 @@ export function LanguageToggle({ className }: { className?: string }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
+  const [failed, setFailed] = useState(false);
+
   function updateLocale(nextLocale: ReaderLocale) {
     if (nextLocale === locale) return;
 
-    document.cookie = `${READER_LOCALE_COOKIE}=${nextLocale}; Path=/; Max-Age=31536000; SameSite=Lax`;
-    document.documentElement.lang = nextLocale;
-    startTransition(() => router.refresh());
+    setFailed(false);
+    startTransition(async () => {
+      if (!(await saveReaderLocale(nextLocale).catch(() => false))) {
+        setFailed(true);
+        return;
+      }
+      document.cookie = `${READER_LOCALE_COOKIE}=${nextLocale}; Path=/; Max-Age=31536000; SameSite=Lax`;
+      router.refresh();
+    });
   }
 
   return (
@@ -45,6 +54,7 @@ export function LanguageToggle({ className }: { className?: string }) {
           <span className="text-[0.68rem] text-muted-foreground">{option.shortLabel}</span>
         </Button>
       ))}
+      {failed && <p role="alert" className="col-span-2 text-sm">{l("Nie udało się zapisać języka.", "Could not save your language.")}</p>}
       <span className="sr-only" aria-live="polite">
         {pending ? l("Zmienianie języka", "Changing language") : ""}
       </span>

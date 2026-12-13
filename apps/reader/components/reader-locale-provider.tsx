@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, type ReactNode } from "react";
 
 import { localize, type ReaderLocale } from "@/lib/reader-locale";
 
-const ReaderLocaleContext = createContext<ReaderLocale>("pl");
+const ReaderLocaleContext = createContext<ReaderLocale>("en");
 
 export function ReaderLocaleProvider({
   children,

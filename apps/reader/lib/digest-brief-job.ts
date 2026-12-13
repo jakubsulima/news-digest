@@ -31,6 +31,7 @@ export type FrozenBriefArticle = DigestBriefArticle & {
 };
 
 export type BriefInputV1 = {
+  locale?: "pl" | "en";
   articles: FrozenBriefArticle[];
   interestProfile: { feedTargets: Record<string, number>; preferredKeywords: string[] };
   omitted: { insufficientEvidence: number; overLimit: number };
@@ -112,6 +113,7 @@ function selectBriefArticles(input: Omit<BriefInputV1, "promptVersion" | "versio
     whyInteresting: article.whyInteresting?.slice(0, 600) ?? null,
   }));
   return {
+    ...(input.locale ? { locale: input.locale } : {}),
     articles: selected,
     selectionDecisions: input.articles.map(a => ({ storyClusterId: a.storyClusterId,
       reason: !eligible.includes(a) ? "insufficient_evidence" : selected.some(s => s.newsItemId === a.newsItemId) ? "selected" : ranked.some(s => s.newsItemId === a.newsItemId) ? "over_limit" : "duplicate_story",
@@ -200,10 +202,12 @@ export function materializeBrief(brief: NvidiaDigestBrief, input: BriefInput) {
   const coverageNote = [
     brief.coverageNote,
     input.omitted.insufficientEvidence
-      ? `${input.omitted.insufficientEvidence} materiałów o ograniczonym pokryciu pominięto w syntezie.`
+      ? input.locale === "en" ? `Stories omitted due to limited evidence: ${input.omitted.insufficientEvidence}.`
+      : `${input.omitted.insufficientEvidence} materiałów o ograniczonym pokryciu pominięto w syntezie.`
       : null,
     input.omitted.overLimit
-      ? `${input.omitted.overLimit} dalszych materiałów nie weszło do ograniczonego wejścia briefingu.`
+      ? input.locale === "en" ? `Stories beyond the briefing limit: ${input.omitted.overLimit}.`
+      : `${input.omitted.overLimit} dalszych materiałów nie weszło do ograniczonego wejścia briefingu.`
       : null,
   ].filter(Boolean).join(" ");
   return {

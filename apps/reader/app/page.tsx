@@ -102,7 +102,7 @@ async function legacyHome(user:Awaited<ReturnType<typeof requireCurrentReader>>)
     getReaderLocale(),
   ]);
   const allInitialItems = Object.values(feedPage.grouped).flat();
-  const brief = storedBrief?.brief ?? fallbackDigestBriefFromNews(allInitialItems);
+  const brief = storedBrief?.brief.locale === locale ? storedBrief.brief : fallbackDigestBriefFromNews(allInitialItems, locale);
   const interactionsByNewsItemId = storedBrief?.interactionsByNewsItemId ?? Object.fromEntries(
     allInitialItems.map((item) => [item.id, {
       feedback: item.feedback,

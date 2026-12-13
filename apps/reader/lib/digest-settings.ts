@@ -14,6 +14,7 @@ export type SourcePortfolioMode = "manual" | "advisory" | "automatic";
 export type RecommendationPolicyMode = "shadow" | "v2" | "v1";
 
 export type ReaderDigestSettings = {
+  locale?: import("./reader-locale").ReaderLocale;
   excludedKeywords: string[];
   feedTargets: DigestFeedTargets;
   freshnessWindowHours: number;
@@ -44,6 +45,7 @@ type SupabaseError = {
 };
 
 export const DEFAULT_DIGEST_SETTINGS: ReaderDigestSettings = {
+  locale: "en",
   excludedKeywords: [
     "sports",
     "celebrity",
@@ -179,6 +181,7 @@ function normalizeSettings(row: SettingsRow | null): ReaderDigestSettings {
   }
 
   return {
+    locale: row.reader_locale ?? "en",
     excludedKeywords: jsonStringArray(row.excluded_keywords),
     feedTargets: parseFeedTargets(row.feed_targets),
     freshnessWindowHours: clampInteger(row.freshness_window_hours ?? DEFAULT_DIGEST_SETTINGS.freshnessWindowHours, 6, 336),

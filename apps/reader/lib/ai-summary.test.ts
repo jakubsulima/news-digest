@@ -411,10 +411,13 @@ describe("digestBriefWithNvidia", () => {
         whyInteresting: null,
       }],
       attempt: 2,
+      locale: "en",
       interestProfile: { feedTargets: {}, preferredKeywords: [] },
     });
     const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
 
+    expect(request.messages[0].content).toContain("clear English");
+    expect(request.messages[1].content).toContain("Prepare a daily briefing");
     expect(request.response_format).toBeUndefined();
     expect(request.temperature).toBe(1);
     expect(request.top_p).toBe(0.95);

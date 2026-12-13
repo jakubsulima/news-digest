@@ -827,6 +827,9 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
                 <div className="grid gap-1.5">
                   <p className="text-sm font-medium">{localize(locale, "Język", "Language")}</p>
                   <LanguageToggle />
+                  <p className="text-sm text-muted-foreground">
+                    {localize(locale, "Interfejs zmieni się od razu. AI użyje wybranego języka od następnego pobrania.", "The interface changes immediately. AI will use this language from the next news update.")}
+                  </p>
                 </div>
                 <div className="grid gap-1.5">
                   <p className="text-sm font-medium">{localize(locale, "Motyw", "Theme")}</p>

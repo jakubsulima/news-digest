@@ -99,7 +99,7 @@ export async function getToday(userId: string, request: Request = {}) {
       : null,
     items: items.map(({ sources, content_hash, score, translation_key, ...item }) => {
       const job = jobs?.data?.find((j) => j.key === translation_key);
-      const translation = (job?.state === "ready" ? job.result : null) as { title: string; summary: string } | null;
+      const translation = (job?.state === "ready" ? job.result : null) as { title: string; summary: string; locale?: string } | null;
       const translating = job?.state === "pending" || job?.state === "running";
       const state = states?.data.find((row) => row.news_item_id === item.news_item_id);
       const feedback = interactions[item.news_item_id];
@@ -123,6 +123,7 @@ export async function getToday(userId: string, request: Request = {}) {
         first: item.first,
         article_date: item.article_date,
         translation: translation && {
+          locale: translation.locale ?? "pl",
           title: translation.title,
           summary: storyFact(translation.summary, translation.title, item.title),
         },

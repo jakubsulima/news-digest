@@ -190,7 +190,7 @@ export function TodayBrief({ brief, interactionsByNewsItemId, total }: DigestBri
         <h2 className="text-sm font-semibold text-primary">{brief.scope === "day"
           ? l("Podsumowanie dnia", "Daily summary")
           : l("Podsumowanie ostatniego pobrania", "Latest briefing")}</h2>
-        <p className="mt-2 leading-relaxed" lang="pl">{brief.summary}</p>
+        <p className="mt-2 leading-relaxed">{brief.summary}</p>
         <ReferenceLinks references={brief.summaryReferences} label={l("Źródła podsumowania", "Summary sources")} />
         {coverage < total && <p className="mt-2 text-xs text-muted-foreground">
           {l("Zakres", "Coverage")} · {coverage} / {total}

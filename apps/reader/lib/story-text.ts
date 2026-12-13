@@ -36,15 +36,16 @@ export function storyPreview(
   highlight: { whatHappened: string; whyItMatters: string } | undefined,
   paragraph: string,
   lead: string,
+  locale: "pl" | "en" = "pl",
 ) {
   const title = translation?.title || item.title;
   const titles = [title, item.title];
   const fact = !item.limited && highlight ? storyFact(highlight.whatHappened, ...titles) : "";
-  const polish = fact || translation?.summary || (item.language === "pl" ? item.summary : "") ||
+  const localized = fact || translation?.summary || (item.language === locale ? item.summary : "") ||
     (!item.limited && storyFact(paragraph, ...titles));
-  const description = polish || item.summary;
+  const description = localized || (translation ? "" : item.summary);
   const why = highlight?.whyItMatters.trim() ?? "";
-  const impact = why && polish && !item.limited && !/^Selected as\b/i.test(why)
+  const impact = why && localized && !item.limited && !/^Selected as\b/i.test(why)
     ? storyFact(why, ...titles, description, ...storyText(lead))
     : "";
   return { title, description, impact };

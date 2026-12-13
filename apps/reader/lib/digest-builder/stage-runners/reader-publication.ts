@@ -265,7 +265,7 @@ export const runReaderPublicationStage: StageRunner = async ({ digestRunId, stag
 
   const { data: existingJob, error: existingJobError } = await supabase
     .from("digest_brief_jobs")
-    .select("input_hash,input_payload,status,reason")
+    .select("input_hash,input_payload,status,reason,prompt_version")
     .eq("digest_run_id", digestRunId)
     .maybeSingle();
   if (existingJobError) throw existingJobError;
@@ -316,6 +316,7 @@ export const runReaderPublicationStage: StageRunner = async ({ digestRunId, stag
       },
     ];
   });
+  const locale = existingJob ? (existingJob.input_payload as unknown as BriefInput).locale ?? "pl" : settings.locale ?? "en";
   const descriptions: ReturnType<typeof cardJob>[] = [];
   const publishRows = rows.map((row, index) => {
     const brief_input = briefingArticles[index];
@@ -325,7 +326,7 @@ export const runReaderPublicationStage: StageRunner = async ({ digestRunId, stag
       : /\b(the|and|to|of|in|on|is|with|for)\b/i.test(row.title + " " + row.summary)
         ? "en"
         : "und";
-    const job = material && language === "en" && budget() > 0 ? cardJob(brief_input.storyClusterId, material) : null;
+    const job = material && language !== locale && budget() > 0 ? cardJob(brief_input.storyClusterId, material, locale) : null;
     if (job) descriptions.push(job);
     return { ...row, language, brief_input, translation_key: job?.key ?? null };
   });
@@ -346,6 +347,7 @@ export const runReaderPublicationStage: StageRunner = async ({ digestRunId, stag
     }
   }
   const briefInput = {
+    locale,
     articles: [...candidates.values()],
     interestProfile: { feedTargets: settings.feedTargets, preferredKeywords: settings.preferredKeywords },
     omitted: { insufficientEvidence: 0, overLimit: 0 },
@@ -364,13 +366,13 @@ export const runReaderPublicationStage: StageRunner = async ({ digestRunId, stag
         : !frozen.payload.articles.length
           ? "insufficient_evidence"
           : "pending");
-  const fallback = materializeBrief(fallbackDigestBrief(frozen.payload.articles), frozen.payload);
+  const fallback = materializeBrief(fallbackDigestBrief(frozen.payload.articles, frozen.payload.locale), frozen.payload);
   const job = {
     descriptions,
     digest_run_id: digestRunId,
     input_hash: frozen.hash,
     input_payload: frozen.payload,
-    prompt_version: frozen.payload.promptVersion,
+    prompt_version: existingJob?.prompt_version ?? `${frozen.payload.promptVersion}-${locale}`,
     reason: reason === "pending" ? null : reason,
     status: reason === "pending" ? "pending" : "skipped",
     completed_at: reason === "pending" ? null : new Date().toISOString(),
@@ -383,7 +385,7 @@ export const runReaderPublicationStage: StageRunner = async ({ digestRunId, stag
     generation_reason: reason,
     highlights: fallback.highlights,
     input_hash: frozen.hash,
-    prompt_version: frozen.payload.promptVersion,
+    prompt_version: existingJob?.prompt_version ?? `${frozen.payload.promptVersion}-${locale}`,
     reading_time_minutes: fallback.readingTimeMinutes,
     sections: fallback.sections,
     summary: fallback.summary,
