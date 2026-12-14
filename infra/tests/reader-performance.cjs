@@ -18,15 +18,15 @@ function instrument() {
   }).observe({ type: "largest-contentful-paint", buffered: true });
   function frame() {
     const cards = document.querySelectorAll("article[id^=story-]");
-    const heading = document.querySelector('section[aria-labelledby="top-stories"] section h2');
+    const summary = document.querySelector("main section:has(> div > h2):has(> p)");
     const titles = document.querySelectorAll('[data-slot="card-title"] a');
     if (cards[2]?.getBoundingClientRect().height > 0) marks.threeStories ??= performance.now();
     for (const [key, element] of Object.entries({
       third: cards[2]?.querySelector("button span"),
       first: titles[0],
       twentieth: titles[19],
-      heading,
-      paragraph: heading?.nextElementSibling,
+      heading: summary?.querySelector("h2"),
+      paragraph: summary?.querySelector(":scope > p"),
     })) {
       if (!element?.textContent || marks[key + "Visible"]) continue;
       marks[key + "Dom"] ??= performance.now();

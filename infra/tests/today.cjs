@@ -54,6 +54,7 @@ server.listen(54321, "127.0.0.1", async () => {
       const button = (name) => page.getByRole("button", { name, exact: true });
       await page.screenshot({ path: "/tmp/dnd-today.png" });
       const cards = page.locator("article[id^=story-]");
+      const note = cards.first().getByRole("button", { name: "Notatka", exact: true });
       assert.equal(await cards.count(), 15);
       const third = await page.getByText(rows[2].title, { exact: true }).first().boundingBox();
       assert.ok(third.y + third.height < 844);
@@ -75,9 +76,12 @@ server.listen(54321, "127.0.0.1", async () => {
       assert.equal(await cards.getByText(fact, { exact: true }).count(), 25);
       assert.equal(new Set(await cards.evaluateAll((nodes) => nodes.map((n) => n.id))).size, 25);
       await cards.first().getByRole("button").first().press("Enter");
-      await button("Dodaj notatkę").first().click();
+      await note.click();
       await page.locator("textarea").first().fill("Szkic");
       if (streaming) assert.equal(reads, 0);
+      const excerpt = "Wydawcy zmieniają zasady korzystania z archiwów.";
+      const mobileLead = page.locator("main").getByText(excerpt, { exact: true });
+      const desktopLead = page.getByText(summary.summary, { exact: true });
       const before = reads;
       const generationStart = performance.now();
       let completed = null,
@@ -118,7 +122,7 @@ server.listen(54321, "127.0.0.1", async () => {
       completed = stamp;
       await poll();
       if (streaming) {
-        await page.getByText(summary.summary, { exact: true }).waitFor();
+        await mobileLead.waitFor();
         console.log({ simulatedGenerationToText: performance.now() - generationStart });
         await poll();
         await poll();
@@ -141,15 +145,19 @@ server.listen(54321, "127.0.0.1", async () => {
       await page.getByRole("button", { name: "Odśwież", includeHidden: true }).waitFor();
       await page.unroute("**/api/digest-runs");
       assert.equal(reads, before + (streaming ? 2 : 1));
-      await page.locator("h2").filter({ hasText: "Podsumowanie ostatniego pobrania" }).waitFor({ state: "attached" });
+      await page.locator("h2").filter({ hasText: "Podsumowanie wydania" }).waitFor({ state: "attached" });
       assert.equal(await page.locator("textarea").first().inputValue(), "Szkic");
       await page.keyboard.press("Escape");
       await button("Zapisz").first().click();
       await button("Usuń zakładkę").first().waitFor();
-      const lead = page.getByText(summary.summary, { exact: true });
-      await lead.waitFor();
-      await page.locator("summary").filter({ hasText: "Pełna analiza" }).click();
-      assert.equal(await lead.count(), 1);
+      await mobileLead.waitFor();
+      await page.getByRole("button", { name: /^Czytaj analizę/ }).click();
+      const analysis = page.getByRole("dialog", { name: "Podsumowanie wydania" });
+      await analysis.getByText(summary.summary.slice(excerpt.length).trim(), { exact: true }).waitFor();
+      await analysis.getByText("Skrót wydania", { exact: true }).click();
+      await analysis.getByText(excerpt, { exact: true }).waitFor();
+      await button("Wróć do wydania").click();
+      await analysis.waitFor({ state: "hidden" });
       assert.equal(await cards.count(), 25);
       await button("Filtry").click();
       await button("Oprogramowanie 25").click();
@@ -158,11 +166,11 @@ server.listen(54321, "127.0.0.1", async () => {
       await button("Najnowsze").click();
       await page.getByRole("button", { name: "Najnowsze", pressed: true }).waitFor();
       await page.getByText("Pokazano 12 / 25").waitFor();
-      assert.equal(await lead.count(), 0);
+      assert.equal(await mobileLead.count(), 0);
       await button("Polska 0").click();
       await page.getByText("Brak wyników.").waitFor();
       await button("Cały dzień 25").click();
-      await lead.waitFor();
+      await mobileLead.waitFor();
       await button("Usuń zakładkę").first().waitFor();
       await page.screenshot({ path: "/tmp/quick-today.png" });
       state.wholeDay = true;
@@ -174,28 +182,32 @@ server.listen(54321, "127.0.0.1", async () => {
           await page.goto(url);
           if (locale === "en") {
             await page.getByText("This edition has no English summary.").waitFor();
-            assert.equal(await lead.count(), 0);
-            await cards
-              .first()
-              .getByText(/Show original/)
-              .waitFor();
+            assert.equal(await desktopLead.count(), 0);
+            await cards.first().getByText(width < 768 ? /Translation unavailable/ : /Show original/).waitFor();
+            if (width < 768) await cards.first().getByText(rows[0].title, { exact: true }).waitFor();
             assert.equal(await cards.getByText(fact, { exact: true }).count(), 0);
           } else {
             await page.getByText(rows[2].title, { exact: true }).first().waitFor();
-            await lead.waitFor();
             await page.getByRole("heading", { name: "Podsumowanie dnia" }).waitFor();
-            await cards.first().getByText(highlights[0].whatHappened, { exact: true }).waitFor();
+            if (width < 768) {
+              const { whatHappened, whyItMatters } = highlights[0];
+              await page.getByText(whatHappened + " " + whyItMatters, { exact: true }).waitFor();
+              assert.equal(await cards.getByText(whatHappened, { exact: true }).count(), 0);
+            } else {
+              await desktopLead.waitFor();
+              await cards.first().getByText(highlights[0].whatHappened + " " + highlights[0].whyItMatters, { exact: true }).waitFor();
+            }
           }
           const impact = cards.first().getByText(highlights[0].whyItMatters, { exact: true });
-          assert.equal(await impact.count(), locale === "pl" ? 1 : 0);
+          assert.equal(await impact.count(), locale === "pl" && width >= 768 ? 1 : 0);
           if (locale === "pl" && width === 390) {
-            assert.equal(await cards.getByText(highlights[0].whyItMatters, { exact: true }).count(), 1);
+            assert.equal(await cards.getByText(highlights[0].whyItMatters, { exact: true }).count(), 0);
             const thirdCard = await cards.nth(2).boundingBox();
             assert.ok(thirdCard.y + thirdCard.height < 844);
             await page.screenshot({ path: "/tmp/dnd-merged.png" });
             await cards.first().getByRole("button").first().click();
-            await button("Dodaj notatkę").first().waitFor();
-            assert.equal(await impact.count(), 1);
+            await note.waitFor();
+            assert.equal(await impact.count(), 0);
           }
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
           await page.evaluate(() => {
@@ -236,7 +248,7 @@ server.listen(54321, "127.0.0.1", async () => {
       await page.getByRole("heading", { name: "Daily summary" }).waitFor();
       await page.getByText(summary.summary, { exact: true }).waitFor();
       await cards.first().getByText(ledger[0].title, { exact: true }).waitFor();
-      await cards.first().getByText(ledger[0].summary, { exact: true }).waitFor();
+      await cards.first().getByText(ledger[0].summary + " " + summary.highlights[0].whyItMatters, { exact: true }).waitFor();
       await page.goto(url + "settings?settingsTab=general");
       await page.getByRole("button", { name: /Polski PL/ }).click();
       await page.getByText("Wygląd i język").waitFor();
@@ -245,7 +257,7 @@ server.listen(54321, "127.0.0.1", async () => {
       Object.assign(summary, originalSummary);
       Object.assign(ledger[0], originalStory);
       await page.goto(url);
-      await lead.waitFor();
+      await desktopLead.waitFor();
       for (const mode of ["off", "on", "default"]) {
         await page.goto(url + "settings?settingsTab=general");
         await page.getByRole("link", { name: "Konfiguracja" }).click();
@@ -257,16 +269,16 @@ server.listen(54321, "127.0.0.1", async () => {
         assert.equal(await select.inputValue(), mode);
         const previousReads = reads;
         await page.goto(url);
-        await lead.waitFor();
+        await desktopLead.waitFor();
         assert.equal(reads - previousReads, Number(mode === "default" ? !streaming : mode === "off"));
       }
       state.otherReader = { ...user, id: crypto.randomUUID() };
       await page.goto(url);
       await page.getByText("This edition has no English summary.").waitFor();
-      assert.equal(await lead.count(), 0);
+      assert.equal(await desktopLead.count(), 0);
       state.otherReader = null;
       await page.goto(url);
-      await lead.waitFor();
+      await desktopLead.waitFor();
       if (streaming) {
         let releaseBrief, releaseActions;
         state.holdBrief = new Promise((resolve) => (releaseBrief = resolve));
@@ -274,10 +286,10 @@ server.listen(54321, "127.0.0.1", async () => {
         const count = reads;
         await page.goto(url, { waitUntil: "commit" });
         await cards.first().getByRole("button").first().click();
-        await button("Dodaj notatkę").first().waitFor();
-        assert.equal(await lead.count(), 0);
+        await note.waitFor();
+        assert.equal(await desktopLead.count(), 0);
         releaseBrief();
-        await lead.waitFor();
+        await desktopLead.waitFor();
         await page.locator('[aria-label="Źródła podsumowania"] a').first().waitFor({ state: "attached" });
         releaseActions();
         await page.waitForLoadState("load");
@@ -288,11 +300,11 @@ server.listen(54321, "127.0.0.1", async () => {
         await button("Ponów").waitFor();
         state.briefError = false;
         await button("Ponów").click();
-        await lead.waitFor();
+        await desktopLead.waitFor();
         state.committedAt = stamp;
         const deliveredReads = reads;
         await page.goto(url);
-        await lead.waitFor();
+        await desktopLead.waitFor();
         assert.equal(reads, deliveredReads);
         state.generated = false;
         await page.goto(url);
@@ -300,10 +312,10 @@ server.listen(54321, "127.0.0.1", async () => {
         assert.equal(reads, deliveredReads + 1);
         state.generated = true;
         await button("Ponów").click();
-        await lead.waitFor();
+        await desktopLead.waitFor();
         state.committedAt = null;
         await page.goto(url);
-        await lead.waitFor();
+        await desktopLead.waitFor();
       }
       // Mock only the operator API. A real server render and cursor read follow publication.
       const publicationTimes = [];
@@ -351,7 +363,7 @@ server.listen(54321, "127.0.0.1", async () => {
         const showNew = page.getByRole("button", { name: /Pokaż nowe/ });
         if (!i) {
           await cards.first().getByRole("button").first().press("Enter");
-          await cards.first().getByRole("button", { name: "Dodaj notatkę" }).click();
+          await note.click();
           await page.locator("textarea").fill("Moja notatka");
           release();
           await page.getByText(/Pokaż nowe/).waitFor({ state: "attached" });
@@ -359,7 +371,7 @@ server.listen(54321, "127.0.0.1", async () => {
           await page.keyboard.press("Escape");
           await showNew.click();
           await button("Wróć do lektury").click();
-          await cards.first().getByRole("button", { name: "Dodaj notatkę" }).waitFor();
+          await note.waitFor();
         }
         await showNew.click();
         await page
