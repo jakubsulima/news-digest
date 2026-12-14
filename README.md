@@ -6,22 +6,19 @@ Daily News Digest groups articles about the same event, ranks the resulting stor
 
 [Features](#what-you-can-do) · [How it works](#how-it-works) · [Tech stack](#tech-stack) · [Run locally](#run-locally) · [Deployment](#deploy-to-vercel)
 
-<p>
-  <img src="audit-mobile/20-today-light-viewport.png" width="240" alt="Today screen in light mode with the daily briefing and priority stories">
-  <img src="audit-mobile/16-news-dark-final.png" width="240" alt="News screen in dark mode with feed filters and ranked stories">
+<p align="center">
+  <img src="docs/plans/dzisiaj-mobile/etap-3/test-13-pl-390.png" width="31%" alt="Today in Polish with the morning summary, reading time, and top stories">
+  <img src="docs/plans/dzisiaj-mobile/etap-3/analiza-13-pl-390.png" width="31%" alt="Daily analysis with a topic index and expandable source lists">
+  <img src="docs/plans/dzisiaj-mobile/etap-3/po-notatka-390.png" width="31%" alt="Adding a personal note from the watchlist with the selected source attached">
 </p>
-
-## Today rollout
-
-The Today screen combines successful publications for the Warsaw reporting day. Apply the [daily publication migration](infra/supabase/migrations/20261212063157_daily_publications.sql) before starting this version. Set `READER_TODAY=off` to keep the previous home screen while verifying the new publication records. See the [rollout notes, pilot results and test instructions in Polish](docs/2026-12-12-dzisiaj.md) for the other feature flags and their defaults.
 
 ## What you can do
 
 | Screen | What you can do |
 | --- | --- |
-| **Today** | Fetch news on demand, follow the run's progress, and read a briefing with priority stories, source links, and an estimated reading time. |
+| **Today** | Fetch news on demand, follow the run's progress, and scan the top stories. Open the full analysis, jump to a topic, or check what to watch next. |
 | **News** | Browse a ranked feed by topic, date range, or reading status. Mark stories as read, save them, or leave feedback. Open a story to see its source coverage and read the cached article text when available. |
-| **Notebook** | Save a quote or write a note with a link back to its story. Search notes, quotes, and topics, and filter by note type or research status. |
+| **Notebook** | Save a quote or write a note linked to a story. When a watchlist item cites several sources, choose which one to attach to your note. Search notes, quotes, and topics, and filter by note type or research status. |
 | **Settings** | Set topic targets and keyword groups, manage RSS/Atom subscriptions, and discover feeds from a website, article, or direct feed URL. Choose how much control to give automated source selection. |
 
 The responsive interface supports Polish and English, with light and dark themes. Access is limited to approved email addresses through Supabase Auth.
@@ -57,6 +54,10 @@ Use Node.js **22.x**, pnpm **10.30.1 or later**, and a Supabase project with Aut
 3. If you use an auth flow that redirects back to the app, allow `http://127.0.0.1:3000/auth/callback` and the corresponding deployed callback URL in Supabase. [Supabase redirect URL guide](https://supabase.com/docs/guides/auth/redirect-urls)
 
 Some older migrations rely on Supabase's legacy default table grants. On a fresh project that requires explicit grants, check that the app's `authenticated` and `service_role` clients have the Data API permissions they need. Keep access for signed-in readers scoped by the migration's RLS policies. [Supabase Data API permissions](https://supabase.com/docs/guides/api/securing-your-api)
+
+### Upgrading an existing reader
+
+The Today screen combines successful publications for the Warsaw reporting day. Apply the [daily publication migration](infra/supabase/migrations/20261212063157_daily_publications.sql) before starting this version. Set `READER_TODAY=off` to keep the previous home screen while verifying the new publication records. See the [rollout notes, pilot results and test instructions in Polish](docs/2026-12-12-dzisiaj.md) for the other feature flags and their defaults.
 
 ### Start the reader
 
