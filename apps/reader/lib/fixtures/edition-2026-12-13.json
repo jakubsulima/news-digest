@@ -1,0 +1,212 @@
+{
+  "digestDate": "2026-12-13",
+  "digestRunId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+  "summary": "Brytyjska agencja badająca fuzję wstrzymała część operacji po cyberincydencie i zamknęła prewencyjnie niektóre usługi Microsoftu. Równolegle zgłoszono aktywne ataki wykorzystujące luki w produktach F5 oraz Microsoft IIS. Władze i firmy zalecają działania ochronne, ale materiały nie wskazują sprawców brytyjskiego incydentu.",
+  "readingTimeMinutes": 8,
+  "summaryReferences": [
+    {
+      "newsItemId": "f1cf0410-5d0f-4551-9130-f86fcbf65e2b",
+      "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+      "storyClusterId": "01baa7e2-9893-41f9-bdd1-72d6217c88b2",
+      "source": "The Guardian World",
+      "sourceUrl": "https://www.theguardian.com/technology/2026/dec/12/uk-nuclear-research-agency-cybersecurity-breach",
+      "title": "UK’s nuclear agency forced to suspend operations after cybersecurity breach",
+      "whatHappened": "UK Atomic Energy Authority potwierdziła włamanie, po którym zawiesiła część operacji i zamknęła prewencyjnie niektóre usługi Microsoftu."
+    },
+    {
+      "newsItemId": "79b1e353-ff55-4e85-9dbb-e4e00af40eec",
+      "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+      "storyClusterId": "ee6e1aa9-d573-4cac-8287-9fd7a862b5a3",
+      "source": "BleepingComputer",
+      "sourceUrl": "https://www.bleepingcomputer.com/news/security/f5-patches-big-ip-apm-ai-security-flaws-exploited-as-zero-days/",
+      "title": "F5 warns of BIG-IP APM, AI security zero-days exploited in attacks",
+      "whatHappened": "F5 ostrzegła, że luki w BIG-IP APM, AI Guardrails i AI Red Team były wykorzystywane w atakach zero-day."
+    },
+    {
+      "newsItemId": "4dc32b95-b96e-4c4b-93c4-54f890faf85b",
+      "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+      "storyClusterId": "b2f67f5f-f29e-48bd-b3a6-696c629bc039",
+      "source": "The Register",
+      "sourceUrl": "https://www.theregister.com/security/2026/12/11/another-critical-microsoft-iis-zero-day-under-attack-as-crims-keep-hammering-nemesiis/5316222",
+      "title": "Another critical Microsoft IIS zero-day under attack as crims keep hammering NemesIIS",
+      "whatHappened": "Microsoft wydał awaryjną poprawkę dla kolejnej krytycznej luki IIS, a rządy USA i Australii wezwały do aktualizacji."
+    }
+  ],
+  "watchlist": [
+    {
+      "references": [
+        {
+          "newsItemId": "79b1e353-ff55-4e85-9dbb-e4e00af40eec",
+          "source": "BleepingComputer",
+          "sourceUrl": "https://www.bleepingcomputer.com/news/security/f5-patches-big-ip-apm-ai-security-flaws-exploited-as-zero-days/",
+          "title": "F5 warns of BIG-IP APM, AI security zero-days exploited in attacks",
+          "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+          "storyClusterId": "ee6e1aa9-d573-4cac-8287-9fd7a862b5a3"
+        }
+      ],
+      "signal": "Termin dwóch tygodni wyznaczony przez CISA na zabezpieczenie systemów agencji federalnych przed CVE-2026-145717 i CVE-2026-144435.",
+      "why": "To podany w źródle termin działań dla agencji federalnych."
+    },
+    {
+      "references": [
+        {
+          "newsItemId": "58c25c03-908e-4809-9ae4-531ea574d43e",
+          "source": "CBS News World",
+          "sourceUrl": "https://www.cbsnews.com/news/canada-india-free-trade-deal-tariffs/",
+          "title": "Canada, India announce deal to reduce or eliminate nearly all tariffs",
+          "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+          "storyClusterId": "cd303843-4e87-43a4-b3c3-feb8cbcebf79"
+        }
+      ],
+      "signal": "Planowane formalne podpisanie umowy handlowej Kanady i Indii w przyszłym roku.",
+      "why": "Oba państwa wskazały podpisanie porozumienia jako kolejny etap."
+    },
+    {
+      "references": [
+        {
+          "newsItemId": "110d1a4a-b64a-4690-9bea-6bb65c4af608",
+          "source": "BleepingComputer",
+          "sourceUrl": "https://www.bleepingcomputer.com/news/security/unpatched-critical-orjson-python-library-flaws-allow-code-execution/",
+          "title": "Unpatched critical orjson Python library flaws allow code execution",
+          "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+          "storyClusterId": "6caeb2e7-142a-4b02-baea-93f713b9f986"
+        }
+      ],
+      "signal": "Planowane utrzymywanie forka meteorjson do 31 maja 2027 roku.",
+      "why": "To podana przez Trail of Bits data zakończenia tymczasowego wsparcia."
+    }
+  ],
+  "highlights": [
+    {
+      "newsItemId": "f1cf0410-5d0f-4551-9130-f86fcbf65e2b",
+      "source": "The Guardian World",
+      "sourceUrl": "https://www.theguardian.com/technology/2026/dec/12/uk-nuclear-research-agency-cybersecurity-breach",
+      "supportsSummary": true,
+      "title": "UK’s nuclear agency forced to suspend operations after cybersecurity breach",
+      "whatHappened": "UK Atomic Energy Authority potwierdziła włamanie, po którym zawiesiła część operacji i zamknęła prewencyjnie niektóre usługi Microsoftu.",
+      "whyItMatters": "Pracownicy nie mogli korzystać między innymi z poczty Microsoftu i Teams, a agencję wspiera National Cyber Security Centre.",
+      "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+      "storyClusterId": "01baa7e2-9893-41f9-bdd1-72d6217c88b2"
+    },
+    {
+      "newsItemId": "79b1e353-ff55-4e85-9dbb-e4e00af40eec",
+      "source": "BleepingComputer",
+      "sourceUrl": "https://www.bleepingcomputer.com/news/security/f5-patches-big-ip-apm-ai-security-flaws-exploited-as-zero-days/",
+      "supportsSummary": true,
+      "title": "F5 warns of BIG-IP APM, AI security zero-days exploited in attacks",
+      "whatHappened": "F5 ostrzegła, że luki w BIG-IP APM, AI Guardrails i AI Red Team były wykorzystywane w atakach zero-day.",
+      "whyItMatters": "Firma zaleca instalację najnowszych wydań oprogramowania usuwających podatności.",
+      "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+      "storyClusterId": "ee6e1aa9-d573-4cac-8287-9fd7a862b5a3"
+    },
+    {
+      "newsItemId": "4dc32b95-b96e-4c4b-93c4-54f890faf85b",
+      "source": "The Register",
+      "sourceUrl": "https://www.theregister.com/security/2026/12/11/another-critical-microsoft-iis-zero-day-under-attack-as-crims-keep-hammering-nemesiis/5316222",
+      "supportsSummary": true,
+      "title": "Another critical Microsoft IIS zero-day under attack as crims keep hammering NemesIIS",
+      "whatHappened": "Microsoft wydał awaryjną poprawkę dla kolejnej krytycznej luki IIS, a rządy USA i Australii wezwały do aktualizacji.",
+      "whyItMatters": "Microsoft zaleca zainstalowanie aktualizacji i szybkie ponowne uruchomienie narażonych serwerów.",
+      "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+      "storyClusterId": "b2f67f5f-f29e-48bd-b3a6-696c629bc039"
+    }
+  ],
+  "coverageNote": "",
+  "sections": [
+    {
+      "category": "Cyberbezpieczeństwo / Wielka Brytania",
+      "paragraphs": [
+        {
+          "references": [
+            {
+              "newsItemId": "f1cf0410-5d0f-4551-9130-f86fcbf65e2b",
+              "source": "The Guardian World",
+              "sourceUrl": "https://www.theguardian.com/technology/2026/dec/12/uk-nuclear-research-agency-cybersecurity-breach",
+              "title": "UK’s nuclear agency forced to suspend operations after cybersecurity breach",
+              "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+              "storyClusterId": "01baa7e2-9893-41f9-bdd1-72d6217c88b2"
+            }
+          ],
+          "text": "UK Atomic Energy Authority potwierdziła cyberincydent i poinformowała, że w jego następstwie zawiesiła część operacji. Agencja zamknęła również niektóre usługi Microsoftu jako środek ostrożności."
+        }
+      ],
+      "title": "Cyberatak zakłócił pracę brytyjskiej agencji badającej fuzję"
+    },
+    {
+      "category": "Geopolityka / G20",
+      "paragraphs": [
+        {
+          "references": [
+            {
+              "newsItemId": "1aebf19c-16b1-457d-a677-13ae91f195f8",
+              "source": "The Guardian World",
+              "sourceUrl": "https://www.theguardian.com/world/2026/dec/12/world-leaders-arrive-in-miami-for-g20-summit-hosted-by-an-embattled-trump",
+              "title": "World leaders arrive in Miami for G20 summit hosted by an embattled Trump",
+              "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+              "storyClusterId": "6ab2ac99-ce5b-4bae-b3eb-3a8d7debebb9"
+            }
+          ],
+          "text": "W Miami mają spotkać się przywódcy i wysocy rangą przedstawiciele około 35 państw. Szczyt rozpocznie się w poniedziałek w ośrodku Trump National Doral, a następnie zaplanowano kolację w Mar-a-Lago. Wśród tematów rozmów wymieniono wojny w Iranie i Ukrainie, handel, zarządzanie AI oraz cła. Biały Dom zapowiedział ograniczony czas na rozmowy dwustronne."
+        }
+      ],
+      "title": "Przywódcy przybywają do Miami na szczyt G20"
+    },
+    {
+      "category": "Biznes / Układy scalone / USA–Chiny",
+      "paragraphs": [
+        {
+          "references": [
+            {
+              "newsItemId": "6e397970-29e1-4fc1-a7c9-b1a315d93cf4",
+              "source": "BBC Business",
+              "sourceUrl": "https://www.bbc.co.uk/news/articles/cmglr31p7w87o",
+              "title": "Huang testimony angers US lawmakers despite vow to overhaul Nvidia's chip sales",
+              "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+              "storyClusterId": "e369a37f-9bc5-4230-9995-fefc67e82c6e"
+            }
+          ],
+          "text": "Jensen Huang, prezes Nvidia, przedstawił amerykańskim parlamentarzystom plany ograniczenia dostępu Pekinu do układów firmy. Zapowiedział, że Nvidia zachowa własność swoich systemów AI sprzedawanych za granicę i będzie monitorować, gdzie wykorzystywane są jej chipy."
+        }
+      ],
+      "title": "Jensen Huang zapowiada nowe zabezpieczenia sprzedaży układów Nvidia"
+    },
+    {
+      "category": "Oprogramowanie / Bezpieczeństwo",
+      "paragraphs": [
+        {
+          "references": [
+            {
+              "newsItemId": "510da8d7-432a-4c3c-93da-3e89f989f7bc",
+              "source": "Simon Willison",
+              "sourceUrl": "https://simonwillison.net/2026/Dec/11/unpatched-critical-vulnerabilities-in-orjson/",
+              "title": "Unpatched critical vulnerabilities in orjson",
+              "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+              "storyClusterId": "8d94ca6a-a600-4d59-8fb4-408d69f0b697"
+            }
+          ],
+          "text": "Trail of Bits wykryło krytyczne podatności w bibliotece orjson do przetwarzania JSON i nie uzyskało od jej opiekuna wydania poprawki. Simon Willison zaleca sprawdzenie, czy używane oprogramowanie zależy od tej biblioteki. Wśród wymienionych zależności są vLLM, AutoGPT, Streamlit i DSPy. Materiał nie podaje szczegółów technicznych luk."
+        }
+      ],
+      "title": "Krytyczne luki w bibliotece orjson pozostają bez poprawki"
+    },
+    {
+      "category": "Cyberbezpieczeństwo / Python",
+      "paragraphs": [
+        {
+          "references": [
+            {
+              "newsItemId": "110d1a4a-b64a-4690-9bea-6bb65c4af608",
+              "source": "BleepingComputer",
+              "sourceUrl": "https://www.bleepingcomputer.com/news/security/unpatched-critical-orjson-python-library-flaws-allow-code-execution/",
+              "title": "Unpatched critical orjson Python library flaws allow code execution",
+              "publicationId": "1b04fd8b-cec7-4b98-9732-115d2bd53db0",
+              "storyClusterId": "6caeb2e7-142a-4b02-baea-93f713b9f986"
+            }
+          ],
+          "text": "BleepingComputer informuje, że krytyczne luki w bibliotece orjson mogą umożliwić eskalację uprawnień, dostęp do poufnych informacji i wykonanie dowolnego kodu. Według badaczy oficjalne wydanie 3.13.0 nie usuwa podatności."
+        }
+      ],
+      "title": "Niezałatane luki orjson mogą umożliwić wykonanie kodu"
+    }
+  ]
+}

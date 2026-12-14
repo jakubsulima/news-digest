@@ -300,19 +300,29 @@ export function DigestRunPanel({ initialRun, retrySlot, storyCount, heading, fai
   }, [active, advanceRun, isResetting, isStarting, l, refreshRun]);
 
   const [menu, setMenu] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   if (heading) {
     const failed = run?.status === "failed";
     return (
-      <header className="mt-3 flex flex-wrap items-center gap-1">
-        <div className="mr-auto">{heading}</div>
-        <Button variant="outline" onClick={startRun} disabled={active || isStarting || failed}>
+      <header
+        className="@container flex flex-wrap items-center gap-1 pt-3"
+        onKeyDown={event => {
+          if (event.key === "Escape" && menu && !event.defaultPrevented) {
+            setMenu(false);
+            menuButton.current?.focus();
+          }
+        }}
+      >
+        <div className="mr-auto min-w-0 flex-1 [overflow-wrap:anywhere] @max-[16rem]:basis-full">{heading}</div>
+        <Button variant="outline" className="max-md:size-[44px] max-md:p-0" onClick={startRun} disabled={active || isStarting || failed}>
           {active || isStarting ? <Loader2 className="animate-spin" /> : <RotateCcw />}
-          {active ? l("Pobieranie", "Fetching") : l("Odśwież", "Refresh")}
+          <span className="max-md:sr-only">{active || isStarting ? l("Pobieranie", "Fetching") : l("Odśwież", "Refresh")}</span>
         </Button>
-        <Button variant="ghost" size="icon-lg" aria-expanded={menu} onClick={() => setMenu(!menu)}
+        <Button ref={menuButton} variant="ghost" size="icon-lg" className="max-md:size-[44px]" aria-expanded={menu} onClick={() => setMenu(!menu)}
           aria-label={l("Źródła i pobieranie", "Sources and download")}>
           <Ellipsis />
         </Button>
+        {(active || isStarting) && <p role="status" className="w-full text-sm md:hidden">{l("Pobieranie…", "Fetching…")}</p>}
         {(visibleError || failed || (!active && retrySlot)) && (
           <div role="alert" className="mt-2 flex w-full flex-wrap items-center gap-2 text-sm text-destructive">
             {visibleError || (failed ? l("Pobieranie nie powiodło się.", "Download failed.")

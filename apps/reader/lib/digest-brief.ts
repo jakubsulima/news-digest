@@ -10,18 +10,14 @@ import { createSupabaseAdminClient } from "./supabase";
 import type { EvidenceStatus } from "./evidence";
 import type { ReaderLocale } from "./reader-locale";
 
-export type DigestBriefHighlight = {
-  publicationId?: string;
-  newsItemId: string;
-  source: string;
-  sourceUrl: string | null;
-  title: string;
+export type DigestBriefHighlight = DigestBriefReference & {
   supportsSummary: boolean;
   whatHappened: string;
   whyItMatters: string;
 };
 
 export type DigestBriefReference = {
+  storyClusterId?: string;
   publicationId?: string;
   newsItemId: string;
   source: string;
@@ -316,6 +312,7 @@ async function readBrief(
   let interactions: Promise<Record<string, NewsItemInteractions>> = Promise.resolve({});
 
   const publicationIds = new Map<string, string>();
+  const clusters = new Map<string, string>();
   if (newsItemIds.length) {
     // A day briefing can cite an earlier run. Freeze the same cutoff as the day list.
     const cutoff =
@@ -351,6 +348,7 @@ async function readBrief(
       }
       if (publicationIds.has(row.news_item_id)) return [];
       publicationIds.set(row.news_item_id, row.digest_run_id);
+      if (row.story_cluster_id) clusters.set(row.news_item_id, row.story_cluster_id);
       const url = row.source_url;
       if (url) sourceUrlByNewsItemId.set(row.news_item_id, url);
       return [{ id: row.news_item_id, story_cluster_id: row.story_cluster_id }];
@@ -358,33 +356,32 @@ async function readBrief(
     interactions = timed("brief-actions", getReaderNewsItemInteractions(userId, sourceRows)).catch(() => ({}));
   }
 
-  const withSourceUrl = <T extends { newsItemId: string; sourceUrl: string | null }>(item: T): T => ({
+  // Keep the publication and cluster from the same row as the citation URL.
+  const link = <T extends DigestBriefReference>(item: T) => ({
     ...item,
-    sourceUrl: item.sourceUrl ?? sourceUrlByNewsItemId.get(item.newsItemId) ?? null,
+    sourceUrl: sourceUrlByNewsItemId.get(item.newsItemId) ?? item.sourceUrl ?? null,
+    publicationId: publicationIds.get(item.newsItemId),
+    storyClusterId: clusters.get(item.newsItemId),
   });
   const linkedSections = sections.map((section) => ({
     ...section,
     paragraphs: section.paragraphs.map((paragraph) => ({
       ...paragraph,
-      references: paragraph.references.map((reference) => ({
-        ...withSourceUrl(reference),
-        publicationId: publicationIds.get(reference.newsItemId),
-      })),
+      references: paragraph.references.map(link),
     })),
   }));
   const linkedWatchlist = watchlist.map((item) => ({
     ...item,
-    references: item.references.map(withSourceUrl),
+    references: item.references.map(link),
   }));
-  const linkedHighlights = highlights.map((highlight) => ({
-    ...withSourceUrl(highlight),
-    publicationId: publicationIds.get(highlight.newsItemId),
-  }));
+  const linkedHighlights = highlights.map(link);
   const explicitlyLinkedSummaryHighlights = linkedHighlights.filter((highlight) => highlight.supportsSummary);
   const summaryReferences = (
     explicitlyLinkedSummaryHighlights.length ? explicitlyLinkedSummaryHighlights : linkedHighlights
-  ).map(({ newsItemId, source, sourceUrl, title, whatHappened }) => ({
+  ).map(({ newsItemId, publicationId, storyClusterId, source, sourceUrl, title, whatHappened }) => ({
     newsItemId,
+    publicationId,
+    storyClusterId,
     source,
     sourceUrl,
     title,

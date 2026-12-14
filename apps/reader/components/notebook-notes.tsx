@@ -169,7 +169,7 @@ function NotebookNoteCard({ returnHref,note, onDelete, onUpdate }: NotebookNoteC
             </div>
           </form>
         ) : note.noteText ? (
-          <p className="whitespace-pre-wrap text-sm leading-6">{note.noteText}</p>
+          <p className="whitespace-pre-wrap text-sm leading-6 [overflow-wrap:anywhere]">{note.noteText}</p>
         ) : null}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">

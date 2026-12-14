@@ -111,7 +111,7 @@ it("freezes day citations at the selected edition and streams before feedback", 
                   coverage_note: "Coverage",
                   highlights: [{ newsItemId: id, title: "News", source: "Publisher", whyItMatters: "Context" }],
                   sections: [],
-                  watchlist: [],
+                  watchlist: [{ signal: "Tomorrow", why: "Context", references: [{ newsItemId: id, title: "News", source: "Publisher" }] }],
                 },
         }),
         then: async (resolve: (v: unknown) => void) => {
@@ -120,6 +120,7 @@ it("freezes day citations at the selected edition and streams before feedback", 
               data: ["run-a", "old"].map((digest_run_id) => ({
                 digest_run_id,
                 news_item_id: id,
+                story_cluster_id: digest_run_id + "-cluster",
                 source_url: "https://example.invalid/" + digest_run_id,
               })),
             });
@@ -132,7 +133,11 @@ it("freezes day citations at the selected edition and streams before feedback", 
   } as unknown as ReturnType<typeof createSupabaseAdminClient>);
   const result = await streamBrief("reader", edition);
   expect(result).toMatchObject({
-    brief: { highlights: [{ publicationId: "run-a", sourceUrl: "https://example.invalid/run-a" }] },
+    brief: {
+      highlights: [{ publicationId: "run-a", sourceUrl: "https://example.invalid/run-a", storyClusterId: "run-a-cluster" }],
+      summaryReferences: [{ publicationId: "run-a", storyClusterId: "run-a-cluster" }],
+      watchlist: [{ references: [{ publicationId: "run-a", storyClusterId: "run-a-cluster" }] }],
+    },
   });
   expect(calls).toContain("published_at " + edition.until);
   expect(calls.filter((s) => s.startsWith("digest_publications"))).toEqual([
