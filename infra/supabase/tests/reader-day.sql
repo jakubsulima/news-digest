@@ -2,6 +2,15 @@ begin;
 do $$
 declare c uuid:=gen_random_uuid(); i uuid:=gen_random_uuid(); r uuid; before uuid; history jsonb;
 begin
+ -- Plain PostgreSQL allows an unfiltered UPDATE that production rejects.
+ -- Use a second row only in this rolled-back fixture to detect that regression.
+ alter table private.reader_ledger_revision drop constraint reader_ledger_revision_singleton_check;
+ insert into private.reader_ledger_revision(singleton) values(false);
+ select revision into strict before from private.reader_ledger_revision where not singleton;
+ delete from public.digest_publications where digest_run_id = gen_random_uuid();
+ assert before = (select revision from private.reader_ledger_revision where not singleton),
+   'Ledger invalidation must target only the singleton row';
+ delete from private.reader_ledger_revision where not singleton;
  assert not has_function_privilege('authenticated','public.reader_story_history_v1(uuid,uuid)','execute');
  for n in 1..5 loop
    r:=gen_random_uuid();
