@@ -59,9 +59,20 @@ server.listen(54321, "127.0.0.1", async () => {
       const third = await page.getByText(rows[2].title, { exact: true }).first().boundingBox();
       assert.ok(third.y + third.height < 844);
       const fact = "Nowy cennik zacznie obowiązywać w marcu.";
-      const thirdFact = await cards.nth(2).getByText(fact, { exact: true }).boundingBox();
-      assert.ok(thirdFact.y + thirdFact.height < 844);
-      assert.equal(await cards.getByText(fact, { exact: true }).count(), 15);
+      const summaries = cards.getByText(fact);
+      const thirdCard = cards.nth(2);
+      const toggle = thirdCard.getByRole("button").first();
+      const source = thirdCard.getByRole("link", { name: "Czytaj w " + rows[2].source });
+      assert.equal(await summaries.count(), 0);
+      assert.equal(await source.count(), 0);
+      await toggle.click();
+      await thirdCard.getByText(rows[2].summary, { exact: true }).waitFor();
+      assert.equal(await summaries.count(), 1);
+      assert.equal(await source.getAttribute("href"), rows[2].source_url);
+      assert.equal(await source.getAttribute("target"), "_blank");
+      await toggle.click();
+      await summaries.waitFor({ state: "hidden" });
+      assert.equal(await source.count(), 0);
       await button("Nowe 7").click();
       await page.getByText("Pokazano 7 / 7").waitFor();
       assert.equal(await cards.count(), 7);
@@ -73,7 +84,7 @@ server.listen(54321, "127.0.0.1", async () => {
       await button("Pokaż więcej").click();
       await page.getByText("Pokazano 25 / 25").waitFor();
       assert.equal(await cards.count(), 25);
-      assert.equal(await cards.getByText(fact, { exact: true }).count(), 25);
+      assert.equal(await summaries.count(), 0);
       assert.equal(new Set(await cards.evaluateAll((nodes) => nodes.map((n) => n.id))).size, 25);
       await cards.first().getByRole("button").first().press("Enter");
       await note.click();
@@ -183,8 +194,8 @@ server.listen(54321, "127.0.0.1", async () => {
           if (locale === "en") {
             await page.getByText("This edition has no English summary.").waitFor();
             assert.equal(await desktopLead.count(), 0);
-            await cards.first().getByText(width < 768 ? /Translation unavailable/ : /Show original/).waitFor();
-            if (width < 768) await cards.first().getByText(rows[0].title, { exact: true }).waitFor();
+            await cards.first().getByText(/Translation unavailable/).waitFor();
+            await cards.first().getByText(rows[0].title, { exact: true }).waitFor();
             assert.equal(await cards.getByText(fact, { exact: true }).count(), 0);
           } else {
             await page.getByText(rows[2].title, { exact: true }).first().waitFor();
@@ -195,11 +206,12 @@ server.listen(54321, "127.0.0.1", async () => {
               assert.equal(await cards.getByText(whatHappened, { exact: true }).count(), 0);
             } else {
               await desktopLead.waitFor();
-              await cards.first().getByText(highlights[0].whatHappened + " " + highlights[0].whyItMatters, { exact: true }).waitFor();
             }
           }
           const impact = cards.first().getByText(highlights[0].whyItMatters, { exact: true });
-          assert.equal(await impact.count(), locale === "pl" && width >= 768 ? 1 : 0);
+          assert.equal(await cards.getByText(highlights[0].whatHappened).count(), 0);
+          assert.equal(await summaries.count(), 0);
+          assert.equal(await impact.count(), 0);
           if (locale === "pl" && width === 390) {
             assert.equal(await cards.getByText(highlights[0].whyItMatters, { exact: true }).count(), 0);
             const thirdCard = await cards.nth(2).boundingBox();
@@ -248,7 +260,11 @@ server.listen(54321, "127.0.0.1", async () => {
       await page.getByRole("heading", { name: "Daily summary" }).waitFor();
       await page.getByText(summary.summary, { exact: true }).waitFor();
       await cards.first().getByText(ledger[0].title, { exact: true }).waitFor();
-      await cards.first().getByText(ledger[0].summary + " " + summary.highlights[0].whyItMatters, { exact: true }).waitFor();
+      const englishSummary = cards.first().getByText(ledger[0].summary, { exact: true });
+      assert.equal(await englishSummary.count(), 0);
+      await cards.first().getByRole("button").first().click();
+      await englishSummary.waitFor();
+      await cards.first().getByRole("link", { name: "Read at " + ledger[0].source }).waitFor();
       await page.goto(url + "settings?settingsTab=general");
       await page.getByRole("button", { name: /Polski PL/ }).click();
       await page.getByText("Wygląd i język").waitFor();
