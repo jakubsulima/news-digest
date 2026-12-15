@@ -8,7 +8,7 @@ import { useLocalize, useReaderLocale } from "./reader-locale-provider";
 import { committedBrief, type BriefRevision, DigestRunPanel, type DigestRunPanelProps } from "./digest-run-panel";
 import { Recommendations } from "./recommendation-panel";
 import { Button } from "./ui/button";
-import { selectLead, storyCopy, storyPreview, storyText } from "@/lib/story-text";
+import { selectLead, storyPreview } from "@/lib/story-text";
 import type { TodayPage, todayDetails } from "@/lib/today";
 import type { StreamedBrief, getLatestDigestBrief } from "@/lib/digest-brief";
 import { localeTag } from "@/lib/reader-locale";
@@ -91,7 +91,7 @@ function useFeedLabel() {
   return (id: string) => l(READER_FEEDS.find((f) => f.id === id)?.label ?? id, feedLabels[id] ?? id);
 }
 
-export function previewFor(item: Item, locale: "en" | "pl", brief?: import("@/lib/digest-brief").DigestBrief, lead = "") {
+export function previewFor(item: Item, locale: "en" | "pl", brief?: import("@/lib/digest-brief").DigestBrief) {
   const matches = (ref: { publicationId?: string; newsItemId: string; source: string; title: string }) =>
     ref.publicationId === item.digest_run_id && ref.newsItemId === item.news_item_id &&
     ref.source === item.source && ref.title === item.title;
@@ -102,8 +102,8 @@ export function previewFor(item: Item, locale: "en" | "pl", brief?: import("@/li
     ? { title: section.title, summary: "" } : null);
   const original = !localized && item.language !== locale;
   const highlight = !original ? brief?.highlights.find(matches) : undefined;
-  const preview = storyPreview(item, localized, highlight, section ? section.paragraphs[0].text : "", lead, locale);
-  return { ...preview, original, lead, paragraph: section ? section.paragraphs[0].text : "" };
+  const preview = storyPreview(item, localized, highlight, section ? section.paragraphs[0].text : "", "", locale);
+  return { ...preview, original };
 }
 
 export function Story({
@@ -114,7 +114,6 @@ export function Story({
   open,
   onToggle,
   preview: incoming,
-  inlineImpact,
   onPatch,
 }: {
   item: Item;
@@ -124,13 +123,12 @@ export function Story({
   open: boolean;
   onToggle: () => void;
   preview: ReturnType<typeof previewFor>;
-  inlineImpact: boolean;
   onPatch: (value: Partial<Item>) => void;
 }) {
   const l = useLocalize(),
     feedLabel = useFeedLabel();
   const [snapshot, setSnapshot] = useState<typeof incoming>();
-  const preview = mobile && open && snapshot ? snapshot : incoming;
+  const preview = open && snapshot ? snapshot : incoming;
   const [detail, setDetail] = useState<Detail>();
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
@@ -210,7 +208,7 @@ export function Story({
   const locale = useReaderLocale();
   const translated = item.translation?.locale === locale && !!item.translation.title.trim();
   const { title, description, impact } = preview;
-  const copy = storyCopy(description, impact, preview.lead, title, preview.paragraph);
+
   const channel = mobile && item.source === "The Guardian World" ? "The Guardian" : item.source;
   const saveLabel = item.saved ? l("Usuń zakładkę", "Remove bookmark") : l("Zapisz", "Save");
   const change = {
@@ -220,9 +218,12 @@ export function Story({
     source: l("Doszło źródło", "New source"),
   }[item.change];
   const current = detail?.current;
-  const context = current && storyText(current.summary, current.title, description, impact).join(" ");
-  const translatedContext =
-    translated && detail?.translation && storyText(detail.translation, title, description, impact, copy.full, ...copy.extra, ...storyText(preview.lead)).join(" ");
+  const localizedSummary = !preview.original && (
+    (translated && detail?.translation?.trim()) ||
+    (item.language === locale && current?.summary.trim()) ||
+    description || impact
+  );
+  const summary = localizedSummary || current?.summary.trim() || description;
   const variants = current?.variants ?? [];
   const sources = new Map(variants.filter((v) => v.readerSourceId).map((v) => [v.readerSourceId!, v.name]));
   return (
@@ -237,32 +238,18 @@ export function Story({
           }}
         >
           <span className={featured ? "text-lg font-semibold leading-tight max-md:min-h-[44px] max-md:pr-[48px] md:leading-snug" : "font-semibold leading-snug md:text-lg"}>
-            {preview.original && item.title.trim() ? (
-              <>
-                <span className="md:hidden" lang={item.language}>{item.title}</span>
-                <span className="hidden md:inline">
-                  {item.source} · {item.translating ? l("Trwa tłumaczenie", "Translation pending") : l("Pokaż oryginał", "Show original")}
-                </span>
-              </>
-            ) : title.trim() || item.source + " · " + l("Pokaż oryginał", "Show original")}
+            {title.trim() ? (
+              <span lang={preview.original ? item.language : undefined}>{title}</span>
+            ) : item.source + " · " + l("Pokaż oryginał", "Show original")}
+            <ChevronDown aria-hidden="true" className={`ml-1 inline size-4 text-primary ${open ? "rotate-180" : ""}`} />
           </span>
-          {!preview.original && (mobile ? copy.full : description) && (
-            <span className="text-[0.9375rem] leading-snug md:text-base">
-              {mobile ? (open ? copy.full : copy.short) : (
-                <>
-                  {description}
-                  {inlineImpact && <span className="md:font-medium md:text-primary"> {impact}</span>}
-                </>
-              )}
-            </span>
-          )}
           <span className={`mt-1 text-xs text-muted-foreground ${featured ? "max-md:text-[0.8125rem]" : ""}`}>
             {featured && <span className="md:hidden">{channel} · </span>}
             {!item.article_date ? l("Dodano ", "Added ") : ""}
             <time dateTime={item.article_date || item.first}>{time(item.article_date || item.first)}</time>
             <span className={featured ? "max-md:hidden" : undefined}> · {feedLabel(item.feed)} · {channel}</span>
             {preview.original && (
-              <span className="md:hidden">{item.language && " · " + item.language.toUpperCase()} · {item.translating
+              <span>{item.language && " · " + item.language.toUpperCase()} · {item.translating
                 ? l("Trwa tłumaczenie", "Translation pending")
                 : l("Brak tłumaczenia", "Translation unavailable")}</span>
             )}
@@ -287,24 +274,32 @@ export function Story({
           <Bookmark className="size-5" fill={item.saved ? "currentColor" : "none"} />
         </button>
       </div>
+      {open && summary && (
+        <p className="mt-3 text-base leading-relaxed" lang={localizedSummary ? locale : item.language}>
+          {summary}
+        </p>
+      )}
       {open && !current && !message && <p role="status">{l("Wczytuję…", "Loading…")}</p>}
       {open && current && (
         <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl bg-muted/40 p-3">
           {mobile && (featured || channel !== item.source) && (
             <p className="text-sm text-muted-foreground">{feedLabel(item.feed)} · {item.source}</p>
           )}
-          {mobile ? copy.extra.map(sentence => <p key={sentence}>{sentence}</p>) : impact && !inlineImpact && <p>{impact}</p>}
-          {translatedContext && <p>{translatedContext}</p>}
-          {mobile || item.language !== locale ? (
-            <details className="group/story" open={!mobile && preview.original}>
-              <summary className="group cursor-pointer text-sm font-medium text-primary max-md:flex max-md:min-h-11 max-md:list-none max-md:items-center max-md:gap-2 max-md:py-3 max-md:[&::-webkit-details-marker]:hidden">
-                <ChevronDown aria-hidden="true" className="size-4 shrink-0 group-open/story:rotate-180 md:hidden" />
-                {mobile ? l("Pokaż tekst oryginalny", "Show original text") : l("Oryginał", "Original article")}
-              </summary>
-              <strong lang={item.language}>{current.title}</strong>
-              <p lang={item.language}>{current.summary}</p>
-            </details>
-          ) : context && <p>{context}</p>}
+          {!summary && <p>{l("Brak podsumowania.", "No summary available.")}</p>}
+          {[
+            ...new Map(
+              [...(current.url ? [{ url: current.url, name: current.source }] : []), ...variants].map((v) => [
+                v.url,
+                v,
+              ]),
+            ).values(),
+          ]
+            .filter((v) => /^https?:\/\//i.test(v.url))
+            .map((v) => (
+              <a key={v.url} className="text-sm underline max-md:min-h-11 max-md:py-3 max-md:font-medium max-md:text-primary" href={v.url} target="_blank" rel="noopener noreferrer">
+                {l("Czytaj w ", "Read at ")}{v.name} <ExternalLink className="inline size-3" />
+              </a>
+            ))}
           {detail?.previous && (
             <details className="group/story">
               <summary className="group cursor-pointer max-md:flex max-md:min-h-11 max-md:list-none max-md:items-center max-md:gap-2 max-md:[&::-webkit-details-marker]:hidden">
@@ -320,20 +315,6 @@ export function Story({
               )}
             </details>
           )}
-          {[
-            ...new Map(
-              [...(current.url ? [{ url: current.url, name: current.source }] : []), ...variants].map((v) => [
-                v.url,
-                v,
-              ]),
-            ).values(),
-          ]
-            .filter((v) => /^https?:\/\//i.test(v.url))
-            .map((v) => (
-              <a key={v.url} className="text-sm underline max-md:min-h-11 max-md:py-3 max-md:font-medium max-md:text-primary" href={v.url} target="_blank" rel="noopener noreferrer">
-                {mobile && l("Czytaj w ", "Read at ")}{v.name} <ExternalLink className="inline size-3" />
-              </a>
-            ))}
           {mobile ? (
             <>
               <StoryActions item={item} pending={pending}
@@ -601,13 +582,8 @@ export function Today({ initial, today, panel, stream }: { stream?: StreamedBrie
     newsItemId: item.news_item_id,
     title: previewFor(item, locale, edition).title,
   })), locale) : undefined;
-  const previews = page.items.map((item, index) => previewFor(item, locale, edition,
-    mobile ? (index < featured ? lead?.text : "") : edition?.summary));
   const render = (i: Item, index: number) => {
-    const preview = previews[index];
-    const { description, impact } = preview;
-    const inlineImpact = index < featured && !!impact && description.length + impact.length <= 240 &&
-      !previews.slice(0, index).some((p) => p.impact === impact && p.description.length + impact.length <= 240);
+    const preview = previewFor(i, locale, edition);
     return (
       <Story
         key={version + i.news_item_id + i.digest_run_id}
@@ -621,7 +597,6 @@ export function Today({ initial, today, panel, stream }: { stream?: StreamedBrie
           )
         }
         preview={preview}
-        inlineImpact={inlineImpact}
         item={{ ...i, ...overrides.current.get(i.news_item_id) }}
         onPatch={(changes) => {
           overrides.current.set(i.news_item_id, { ...overrides.current.get(i.news_item_id), ...changes });

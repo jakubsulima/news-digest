@@ -17,11 +17,11 @@ const item: TodayPage["items"][number] = {
   summary: "A useful summary.", sourceCount: 1, saved: false, read: false, votes: {}, noteCount: 0,
 };
 
-function story(data: typeof item, open = false) {
+function story(data: typeof item, open = false, mobile = true) {
   return renderToStaticMarkup(
     <ReaderLocaleProvider locale="pl">
       <Story item={data} featured open={open} preview={previewFor(data, "pl")}
-        showChange={false} inlineImpact={false} onToggle={() => {}} onPatch={() => {}} />
+        showChange={false} mobile={mobile} onToggle={() => {}} onPatch={() => {}} />
     </ReaderLocaleProvider>,
   );
 }
@@ -34,12 +34,18 @@ it("labels the original headline and only falls back to the source if it is miss
   expect(story({ ...item, title: "" })).toContain("Daily · Pokaż oryginał");
 });
 
-it("expands a long sentence in its original place", () => {
+it.each([true, false])("only shows the selected summary below metadata when expanded (mobile=%s)", mobile => {
   const summary = "Pełna treść wiadomości " + "z ważnym kontekstem ".repeat(9) + "na końcu.";
   const data = { ...item, summary, language: "pl" };
-  expect(story(data)).toContain("Pełna treść wiadomości ");
-  expect(story(data)).not.toContain(summary);
-  expect(story(data, true).split("<time")[0]).toContain(summary);
+  const closed = story(data, false, mobile);
+  expect(closed).toContain(data.title);
+  expect(closed).toContain('aria-expanded="false"');
+  expect(closed).not.toContain("Pełna treść wiadomości");
+  expect(closed).not.toContain("<a ");
+  const opened = story(data, true, mobile);
+  expect(opened).toContain('aria-expanded="true"');
+  expect(opened.split("</button>").at(-1)).toContain(summary);
+  expect(opened.split(summary)).toHaveLength(2);
 });
 
 it("keeps a selected empty filter and hides inactive zeros and first-visit changes", () => {
@@ -142,21 +148,14 @@ it("shows the consequence when the lead already tells the story", () => {
   expect(previewSentence(description, "", description)).toBe("");
 });
 
-it("keeps the consequence above metadata after opening an article", () => {
-  const data = { ...item, language: "pl", title: "Awaria usług" };
-  const description = "Brytyjska agencja zatrzymała część usług po incydencie.";
-  const impact = "Pracownicy nie mieli dostępu do poczty i Teams.";
-  const render = (open: boolean) => renderToStaticMarkup(
-    <ReaderLocaleProvider locale="pl">
-      <Story item={data} featured open={open}
-        preview={{ ...previewFor(data, "pl"), description, impact, lead: description }}
-        showChange={false} inlineImpact={false} onToggle={() => {}} onPatch={() => {}} />
-    </ReaderLocaleProvider>,
-  );
-  for (const html of [render(false), render(true)]) {
-    expect(html.split("<time")[0]).toContain(impact);
-    expect(html.split(impact)).toHaveLength(2);
-  }
+it("shows a translated summary without also displaying the source text", () => {
+  const translation = { locale: "pl" as const, title: "Awaria usług", summary: "Pracownicy nie mieli dostępu do poczty." };
+  const data = { ...item, translation };
+  expect(story(data)).toContain(translation.title);
+  expect(story(data)).not.toContain(translation.summary);
+  expect(story(data, true)).toContain(translation.summary);
+  expect(story(data, true)).not.toContain(item.summary);
+  expect(story(item, true)).toContain(item.summary);
 });
 
 it("labels only known positive analysis counts in the reader's language", () => {
