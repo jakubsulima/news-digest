@@ -69,6 +69,7 @@ function createFixture() {
     title: row.title,
     summary: row.summary,
     source: row.source,
+    source_url: row.source_url,
     language: "pl",
     limited: false,
     sources: [row.source],
