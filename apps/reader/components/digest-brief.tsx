@@ -12,8 +12,8 @@ import { retryAiDigestBrief } from "@/lib/actions";
 import { NewsItemFeedbackActions } from "@/components/news-item-feedback-actions";
 import { NewsNoteAction } from "@/components/news-note-action";
 import { useLocalize, useReaderLocale } from "@/components/reader-locale-provider";
-import { buttonVariants } from "@/components/ui/button";
-import type { DigestBrief, DigestBriefSupport } from "@/lib/digest-brief";
+import { buttonVariants, compactAction } from "@/components/ui/button";
+import type { DigestBrief, DigestBriefReference, DigestBriefSupport } from "@/lib/digest-brief";
 import type { NewsItemInteractions } from "@/lib/news";
 import { localize, type ReaderLocale } from "@/lib/reader-locale";
 import { evidenceStatusDescription, evidenceStatusLabel } from "@/lib/evidence";
@@ -308,7 +308,6 @@ function MobileBrief({ brief, heading, coverage, lead }: {
   const analysis = brief.sections.some(section => section.paragraphs.some(p => p.text.trim())) || (hasWatch && !!brief.summary.trim());
   const showRead = analysis || excerpt !== brief.summary.trim();
   const watchLabel = l("Co obserwować", "What to watch");
-  const action = "min-h-11 min-w-0 rounded-lg px-3 py-2 text-sm font-medium";
 
   function open(button: HTMLButtonElement, watch: boolean) {
     trigger.current = button;
@@ -344,14 +343,14 @@ function MobileBrief({ brief, heading, coverage, lead }: {
       {showRead || hasWatch ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {showRead && (
-            <button type="button" aria-haspopup="dialog" className={action + " grow bg-primary text-primary-foreground hover:bg-primary/90"}
+            <button type="button" aria-haspopup="dialog" className={compactAction + " bg-primary text-primary-foreground hover:bg-primary/90"}
               onClick={event => open(event.currentTarget, false)}>
               {analysis ? l("Czytaj analizę", "Read analysis") : l("Czytaj całość", "Read in full")}
               {analysis && brief.readingTimeMinutes > 0 && ` · ${brief.readingTimeMinutes} min`}
             </button>
           )}
           {hasWatch && (
-            <button type="button" aria-haspopup="dialog" className={action + " grow border text-primary hover:bg-muted"}
+            <button type="button" aria-haspopup="dialog" className={compactAction + " border text-primary hover:bg-muted"}
               onClick={event => open(event.currentTarget, true)}>
               {watchLabel}
             </button>
@@ -420,17 +419,50 @@ function ReadingContent({ brief, watch, heading, lead, contents, onContents }: {
   );
 }
 
-function BriefAnalysis({ brief, mobileActions }: { brief: DigestBrief; mobileActions?: boolean }) {
+export function StoryAnalysis({ brief, newsItemId, publicationId, summary, children }: {
+  brief: DigestBrief; newsItemId: string; publicationId: string; summary: string; children: ReactNode;
+}) {
+  const l = useLocalize();
+  const matches = (ref: DigestBriefReference) =>
+    ref.newsItemId === newsItemId && (ref.publicationId ?? brief.digestRunId) === publicationId;
+  const sections = brief.sections.flatMap(section => {
+    const paragraphs = section.paragraphs.filter(p => p.references.some(matches) && p.text.trim());
+    return paragraphs.length ? [{ ...section, paragraphs }] : [];
+  });
+  const watchlist = brief.watchlist.filter(item => item.references.some(matches));
+  const impact = !sections.length && brief.highlights.find(matches)?.whyItMatters.trim();
+
+  if (!sections.length && !watchlist.length && !impact) {
+    return <>{children}<p className="mt-3 text-sm text-muted-foreground">
+      {l("W tym wydaniu nie ma osobnej analizy tej wiadomości.", "This edition has no separate analysis for this story.")}
+    </p></>;
+  }
+
+  return (
+    <div className="mt-3 space-y-3 border-l-2 border-primary/50 pl-3">
+      <h3 className="text-sm font-semibold text-primary">{l("Analiza wiadomości", "Story analysis")}</h3>
+      {impact && <p className="leading-relaxed">{impact}</p>}
+      <BriefAnalysis brief={{ sections, watchlist }} compact />
+      {summary.trim() !== impact && !sections.some(s => s.paragraphs.some(p => p.text.trim() === summary.trim())) && children}
+    </div>
+  );
+}
+
+function BriefAnalysis({ brief, mobileActions, compact }: {
+  brief: Pick<DigestBrief, "sections" | "watchlist"> & { coverageNote?: string };
+  mobileActions?: boolean;
+  compact?: boolean;
+}) {
   const l = useLocalize();
   return (
         <div className="grid grid-cols-1 gap-8 md:gap-10">
           {brief.sections.map((section, sectionIndex) => (
             <article key={`${section.category}-${section.title}`}>
-              <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              {!compact && <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h2 id={mobileActions ? "brief-topic-" + sectionIndex : undefined} tabIndex={mobileActions ? -1 : undefined} className="scroll-mt-4 text-lg font-semibold tracking-tight md:text-xl">{section.title}</h2>
                 <span className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">{section.category}</span>
                 {section.kind === "short" ? <span className="text-xs text-muted-foreground">{l("W skrócie", "In brief")}</span> : null}
-              </div>
+              </div>}
               <div className="grid grid-cols-1 gap-4 text-[0.98rem] leading-7 text-foreground/90 md:text-base md:leading-8">
                 {section.paragraphs.map((paragraph, index) => (
                   <div key={`${section.title}-${index}`}>
@@ -448,8 +480,8 @@ function BriefAnalysis({ brief, mobileActions }: { brief: DigestBrief; mobileAct
           ))}
 
           {brief.watchlist.length ? (
-            <section className="rounded-xl border border-primary/20 bg-primary/[0.045] p-4 md:p-5" aria-labelledby="brief-watchlist-heading">
-              <h2 id="brief-watchlist-heading" tabIndex={mobileActions ? -1 : undefined} className="scroll-mt-5 text-lg font-semibold tracking-tight md:text-xl">
+            <section className="rounded-xl border border-primary/20 bg-primary/[0.045] p-4 md:p-5" aria-labelledby={compact ? undefined : "brief-watchlist-heading"}>
+              <h2 id={compact ? undefined : "brief-watchlist-heading"} tabIndex={mobileActions ? -1 : undefined} className="scroll-mt-5 text-lg font-semibold tracking-tight md:text-xl">
                 {l("Co obserwować", "What to watch")}
               </h2>
               <ul className="mt-4 grid gap-4">
@@ -468,10 +500,10 @@ function BriefAnalysis({ brief, mobileActions }: { brief: DigestBrief; mobileAct
             </section>
           ) : null}
 
-          <p className="border-t pt-4 text-xs leading-6 text-muted-foreground">
+          {brief.coverageNote && <p className="border-t pt-4 text-xs leading-6 text-muted-foreground">
             <span className="font-semibold text-foreground/70">{l("Ograniczenia materiału: ", "Material limits: ")}</span>
             {brief.coverageNote}
-          </p>
+          </p>}
         </div>
 
   );

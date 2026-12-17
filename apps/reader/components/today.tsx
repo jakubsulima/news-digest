@@ -2,15 +2,15 @@
 
 import { Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bookmark, Check, ChevronDown, ExternalLink, SlidersHorizontal } from "lucide-react";
-import { TodayBrief } from "./digest-brief";
+import { StoryAnalysis, TodayBrief } from "./digest-brief";
 import { NewsNoteAction } from "./news-note-action";
 import { useLocalize, useReaderLocale } from "./reader-locale-provider";
 import { committedBrief, type BriefRevision, DigestRunPanel, type DigestRunPanelProps } from "./digest-run-panel";
 import { Recommendations } from "./recommendation-panel";
-import { Button } from "./ui/button";
+import { Button, compactAction } from "./ui/button";
 import { selectLead, storyPreview } from "@/lib/story-text";
 import type { TodayPage, todayDetails } from "@/lib/today";
-import type { StreamedBrief, getLatestDigestBrief } from "@/lib/digest-brief";
+import type { DigestBrief, StreamedBrief, getLatestDigestBrief } from "@/lib/digest-brief";
 import { localeTag } from "@/lib/reader-locale";
 import { READER_FEEDS } from "@/lib/feed-categories";
 
@@ -78,7 +78,7 @@ function BriefStatus({ result, active, retry }: {
 const time = (at: string) =>
   new Date(at).toLocaleTimeString("pl-PL", { timeZone: "Europe/Warsaw", hour: "2-digit", minute: "2-digit" });
 const chip =
-  "rounded-full border px-3 py-2 text-sm max-md:min-h-11 max-md:min-w-11 aria-pressed:bg-primary aria-pressed:text-primary-foreground hover:border-primary";
+  "rounded-full border px-3 py-2 text-sm max-md:relative max-md:min-h-9 max-md:min-w-11 max-md:py-1.5 max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-1 aria-pressed:bg-primary aria-pressed:text-primary-foreground hover:border-primary";
 const feedLabels: Record<string, string> = {
   business: "Business",
   geopolitics: "Geopolitics",
@@ -91,7 +91,7 @@ function useFeedLabel() {
   return (id: string) => l(READER_FEEDS.find((f) => f.id === id)?.label ?? id, feedLabels[id] ?? id);
 }
 
-export function previewFor(item: Item, locale: "en" | "pl", brief?: import("@/lib/digest-brief").DigestBrief) {
+export function previewFor(item: Item, locale: "en" | "pl", brief?: DigestBrief) {
   const matches = (ref: { publicationId?: string; newsItemId: string; source: string; title: string }) =>
     ref.publicationId === item.digest_run_id && ref.newsItemId === item.news_item_id &&
     ref.source === item.source && ref.title === item.title;
@@ -114,6 +114,7 @@ export function Story({
   open,
   onToggle,
   preview: incoming,
+  edition,
   onPatch,
 }: {
   item: Item;
@@ -123,6 +124,7 @@ export function Story({
   open: boolean;
   onToggle: () => void;
   preview: ReturnType<typeof previewFor>;
+  edition?: DigestBrief;
   onPatch: (value: Partial<Item>) => void;
 }) {
   const l = useLocalize(),
@@ -224,6 +226,11 @@ export function Story({
     description || impact
   );
   const summary = localizedSummary || current?.summary.trim() || description;
+  const summaryContent = summary && (
+    <p className="mt-3 text-base leading-relaxed" lang={localizedSummary ? locale : item.language}>
+      {summary}
+    </p>
+  );
   const variants = current?.variants ?? [];
   const sources = new Map(variants.filter((v) => v.readerSourceId).map((v) => [v.readerSourceId!, v.name]));
   return (
@@ -274,11 +281,11 @@ export function Story({
           <Bookmark className="size-5" fill={item.saved ? "currentColor" : "none"} />
         </button>
       </div>
-      {open && summary && (
-        <p className="mt-3 text-base leading-relaxed" lang={localizedSummary ? locale : item.language}>
-          {summary}
-        </p>
-      )}
+      {open && (edition ? (
+        <StoryAnalysis brief={edition} summary={summary} newsItemId={item.news_item_id} publicationId={item.digest_run_id}>
+          {summaryContent}
+        </StoryAnalysis>
+      ) : summaryContent)}
       {open && !current && !message && <p role="status">{l("Wczytuję…", "Loading…")}</p>}
       {open && current && (
         <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl bg-muted/40 p-3">
@@ -356,11 +363,10 @@ export function StoryActions({ item, pending, onRead }: {
   onRead: () => void;
 }) {
   const l = useLocalize();
-  const action = "h-auto min-h-11 min-w-0 w-full whitespace-normal py-2";
   return (
-    <div className="grid grid-cols-1 gap-2 min-[450px]:grid-cols-[auto_1fr]">
-      <NewsNoteAction itemId={item.news_item_id} showLabel initialCount={item.noteCount} buttonClassName={action} />
-      <Button className={action} variant="outline" aria-disabled={pending} onClick={onRead}>
+    <div className="flex flex-wrap items-center gap-2">
+      <NewsNoteAction itemId={item.news_item_id} showLabel initialCount={item.noteCount} buttonClassName={compactAction} />
+      <Button className={compactAction} variant="outline" aria-disabled={pending} onClick={onRead}>
         <Check aria-hidden="true" />
         {item.read ? l("Oznacz jako nieprzeczytane", "Mark as unread") : l("Oznacz jako przeczytane", "Mark as read")}
       </Button>
@@ -596,6 +602,7 @@ export function Today({ initial, today, panel, stream }: { stream?: StreamedBrie
             ids.includes(i.news_item_id) ? ids.filter((id) => id !== i.news_item_id) : [...ids, i.news_item_id],
           )
         }
+        edition={edition}
         preview={preview}
         item={{ ...i, ...overrides.current.get(i.news_item_id) }}
         onPatch={(changes) => {
@@ -765,7 +772,7 @@ export function Today({ initial, today, panel, stream }: { stream?: StreamedBrie
             {l("Filtry", "Filters")}
           </button>
         </div>
-        {!onlyDay && <div className="my-2 flex flex-wrap items-center gap-1 [&_button]:px-2 [&_button]:text-xs">
+        {!onlyDay && <div className="my-2 flex flex-wrap items-center gap-x-1 gap-y-2 [&_button]:px-2 [&_button]:text-xs">
           <button
             className={chip}
             aria-pressed={page.featured}
