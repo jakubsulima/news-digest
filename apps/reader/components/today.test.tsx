@@ -48,6 +48,33 @@ it.each([true, false])("only shows the selected summary below metadata when expa
   expect(opened.split(summary)).toHaveLength(2);
 });
 
+it("shows only paragraphs and watch signals citing the selected publication", () => {
+  const ref = { newsItemId: "1", publicationId: "run", source: "Daily", sourceUrl: null, title: "Headline" };
+  const other = { ...ref, newsItemId: "2" };
+  const edition: DigestBrief = {
+    digestDate: "2026-12-13", summary: "", coverageNote: "", readingTimeMinutes: 1,
+    highlights: [], summaryReferences: [],
+    sections: [{ title: "Shared topic", category: "AI", paragraphs: [
+      { text: "Shared analysis", references: [other, ref] },
+      { text: "Another story", references: [other] },
+      { text: "Old analysis", references: [{ ...ref, publicationId: "old" }] },
+    ] }],
+    watchlist: [
+      { signal: "Relevant signal", why: "Reason", references: [ref] },
+      { signal: "Other signal", why: "Reason", references: [other] },
+    ],
+  };
+  const render = (id: string) => renderToStaticMarkup(
+    <Story item={{ ...item, news_item_id: id }} featured open edition={edition}
+      preview={previewFor(item, "en")} showChange={false} onToggle={() => {}} onPatch={() => {}} />,
+  );
+  const html = render("1");
+  expect(html).toContain("Shared analysis");
+  expect(html).toContain("Relevant signal");
+  expect(html).not.toMatch(/Another story|Old analysis|Other signal/);
+  expect(render("3")).toContain("no separate analysis");
+});
+
 it("keeps a selected empty filter and hides inactive zeros and first-visit changes", () => {
   const page = { counts: { new: 0, updated: 3 }, firstVisit: false };
   expect(visibleChanges(page, "new")).toEqual(["new", "updated"]);

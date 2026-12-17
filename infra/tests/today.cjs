@@ -185,6 +185,7 @@ server.listen(54321, "127.0.0.1", async () => {
       await button("Usuń zakładkę").first().waitFor();
       await page.screenshot({ path: "/tmp/quick-today.png" });
       state.wholeDay = true;
+      summary.sections[1].paragraphs[0].text = "Koszty wzrosną.";
       highlights[0].whatHappened = "Klienci otrzymają dwa miesiące na przeniesienie usług.";
       for (const width of [320, 390, 1280]) {
         await page.setViewportSize({ width, height: 844 });
@@ -219,7 +220,16 @@ server.listen(54321, "127.0.0.1", async () => {
             await page.screenshot({ path: "/tmp/dnd-merged.png" });
             await cards.first().getByRole("button").first().click();
             await note.waitFor();
-            assert.equal(await impact.count(), 0);
+            await impact.waitFor();
+          }
+          if (locale === "pl") {
+            const selected = cards.nth(1);
+            await selected.getByRole("button").first().click();
+            await selected.getByRole("heading", { name: "Analiza wiadomości" }).waitFor();
+            await selected.getByText(summary.sections[1].paragraphs[0].text, { exact: true }).waitFor();
+            assert.equal(await selected.getByText(summary.sections[0].paragraphs[0].text, { exact: true }).count(), 0);
+            await selected.getByRole("button").first().click();
+            assert.equal(await selected.getByText("Analiza wiadomości").count(), 0);
           }
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
           await page.evaluate(() => {
