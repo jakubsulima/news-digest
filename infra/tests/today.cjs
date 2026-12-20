@@ -54,7 +54,7 @@ server.listen(54321, "127.0.0.1", async () => {
       const button = (name) => page.getByRole("button", { name, exact: true });
       await page.screenshot({ path: "/tmp/dnd-today.png" });
       const cards = page.locator("article[id^=story-]");
-      const note = cards.first().getByRole("button", { name: "Notatka", exact: true });
+      const note = cards.first().getByRole("button", { name: "Dodaj notatkę", exact: true });
       assert.equal(await cards.count(), 15);
       const third = await page.getByText(rows[2].title, { exact: true }).first().boundingBox();
       assert.ok(third.y + third.height < 844);
@@ -64,7 +64,7 @@ server.listen(54321, "127.0.0.1", async () => {
       const toggle = thirdCard.getByRole("button").first();
       const source = thirdCard.getByRole("link", { name: "Czytaj w " + rows[2].source });
       assert.equal(await summaries.count(), 0);
-      assert.equal(await source.count(), 0);
+      assert.equal(await source.count(), 1);
       await toggle.click();
       await thirdCard.getByText(rows[2].summary, { exact: true }).waitFor();
       assert.equal(await summaries.count(), 1);
@@ -72,18 +72,24 @@ server.listen(54321, "127.0.0.1", async () => {
       assert.equal(await source.getAttribute("target"), "_blank");
       await toggle.click();
       await summaries.waitFor({ state: "hidden" });
-      assert.equal(await source.count(), 0);
+      assert.equal(await source.count(), 1);
       await button("Nowe 7").click();
       await page.getByText("Pokazano 7 / 7").waitFor();
       assert.equal(await cards.count(), 7);
       await button("Cały dzień 25").click();
       await button("Aktualizacje 3").click();
       await page.getByText("Pokazano 3 / 3").waitFor();
+      const duplicate = { ...ledger[0], story_cluster_id: crypto.randomUUID(), news_item_id: crypto.randomUUID(),
+        title: "Kopia pierwszej wiadomości", score: 1, source_url: rows[0].source_url + "?utm_source=feed" };
+      ledger.unshift(duplicate);
       await button("Cały dzień 25").click();
       await page.getByText("Pokazano 15 / 25").waitFor();
       await button("Pokaż więcej").click();
       await page.getByText("Pokazano 25 / 25").waitFor();
       assert.equal(await cards.count(), 25);
+      assert.equal(await cards.getByText(duplicate.title).count(), 0);
+      assert.equal(await cards.getByText(rows[0].title, { exact: true }).count(), 1);
+      ledger.shift();
       assert.equal(await summaries.count(), 0);
       assert.equal(new Set(await cards.evaluateAll((nodes) => nodes.map((n) => n.id))).size, 25);
       await cards.first().getByRole("button").first().press("Enter");
@@ -221,15 +227,27 @@ server.listen(54321, "127.0.0.1", async () => {
             await cards.first().getByRole("button").first().click();
             await note.waitFor();
             await impact.waitFor();
+            const first = cards.first();
+            assert.equal(await first.getByRole("link").count(), 1);
+            assert.equal(await first.getByRole("link").getAttribute("href"), rows[0].source_url);
+            const shortSummary = first.getByText(rows[0].summary, { exact: true });
+            await shortSummary.waitFor({ state: "hidden" });
+            await first.getByRole("button", { name: "Szczegóły" }).click();
+            await shortSummary.waitFor();
+            await first.getByRole("button", { name: "Szczegóły" }).click();
+            await first.getByRole("button", { name: "Dostosuj rekomendacje" }).click();
+            await page.getByRole("dialog", { name: "Dostosuj rekomendacje" }).waitFor();
+            await page.keyboard.press("Escape");
           }
           if (locale === "pl") {
             const selected = cards.nth(1);
             await selected.getByRole("button").first().click();
-            await selected.getByRole("heading", { name: "Analiza wiadomości" }).waitFor();
+            assert.equal(await selected.getByText("Analiza wiadomości").count(), 0);
+            if (width === 390) await impact.waitFor();
             await selected.getByText(summary.sections[1].paragraphs[0].text, { exact: true }).waitFor();
             assert.equal(await selected.getByText(summary.sections[0].paragraphs[0].text, { exact: true }).count(), 0);
             await selected.getByRole("button").first().click();
-            assert.equal(await selected.getByText("Analiza wiadomości").count(), 0);
+            assert.equal(await selected.getByText(summary.sections[1].paragraphs[0].text, { exact: true }).count(), 0);
           }
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
           await page.evaluate(() => {
@@ -253,6 +271,7 @@ server.listen(54321, "127.0.0.1", async () => {
         title: "Publishers change their plans",
         summary: "The new rates start in March.",
       });
+      ledger[0].card = { ...ledger[0].card, title: ledger[0].title, summary: ledger[0].summary, language: "en" };
       Object.assign(summary, {
         prompt_version: "digest-brief-luna-v4-en",
         summary: "Publishers have announced new rates.",
@@ -273,6 +292,7 @@ server.listen(54321, "127.0.0.1", async () => {
       const englishSummary = cards.first().getByText(ledger[0].summary, { exact: true });
       assert.equal(await englishSummary.count(), 0);
       await cards.first().getByRole("button").first().click();
+      await cards.first().getByRole("button", { name: "Details" }).click();
       await englishSummary.waitFor();
       await cards.first().getByRole("link", { name: "Read at " + ledger[0].source }).waitFor();
       await page.goto(url + "settings?settingsTab=general");

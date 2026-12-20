@@ -39,9 +39,8 @@ export function Recommendations({ sources, votes, pending, message, onVote }: Pr
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <button ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}
-        className="flex min-h-11 justify-self-start items-center gap-1.5 rounded-lg text-[0.8125rem] font-medium text-primary hover:bg-muted">
+        aria-label={title} title={title} className="grid size-11 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-primary">
         <SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />
-        {title}
       </button>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/45" />

@@ -7,7 +7,7 @@ import { NewsNoteAction } from "./news-note-action";
 import { useLocalize, useReaderLocale } from "./reader-locale-provider";
 import { committedBrief, type BriefRevision, DigestRunPanel, type DigestRunPanelProps } from "./digest-run-panel";
 import { Recommendations } from "./recommendation-panel";
-import { Button, compactAction } from "./ui/button";
+import { Button } from "./ui/button";
 import { selectLead, storyPreview } from "@/lib/story-text";
 import type { TodayPage, todayDetails } from "@/lib/today";
 import type { DigestBrief, StreamedBrief, getLatestDigestBrief } from "@/lib/digest-brief";
@@ -184,29 +184,6 @@ export function Story({
     else votes[target] = value;
     void patch("feedback", { reason, sentiment: active ? null : value, sourceId, version: item.digest_run_id }, { votes });
   }
-  function vote(reason: string, label: string, sourceId?: string) {
-    const target = sourceId ?? reason;
-    return (
-      <div key={target} className="flex flex-wrap items-center gap-2">
-        <span className="mr-auto text-sm">{label}</span>
-        {(reason === "topic" || sourceId ? (["more", "less"] as const) : (["less"] as const)).map((value) => {
-          const active = item.votes[target] === value;
-          return (
-            <button
-              key={value}
-              className={chip}
-              aria-pressed={active}
-              disabled={pending}
-              onClick={() => submitVote(reason, value, sourceId)}
-            >
-              {active ? l("Cofnij", "Undo") + " " : ""}
-              {value === "more" ? l("Więcej takich", "More like this") : l("Mniej", "Less")}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
   const locale = useReaderLocale();
   const translated = item.translation?.locale === locale && !!item.translation.title.trim();
   const { title, description, impact } = preview;
@@ -232,29 +209,39 @@ export function Story({
     </p>
   );
   const variants = current?.variants ?? [];
+  const url = current?.url || item.sourceUrl;
+  const primaryUrl = url && /^https?:\/\//i.test(url) ? url : undefined;
   const sources = new Map(variants.filter((v) => v.readerSourceId).map((v) => [v.readerSourceId!, v.name]));
   return (
     <article id={"story-" + item.news_item_id} className="scroll-mt-2 border-b py-2.5 md:scroll-mt-24 md:py-3 [overflow-wrap:anywhere]">
       <div className="relative flex items-start gap-1">
-        <button
-          className="flex min-w-0 flex-1 flex-col items-start gap-1 text-left"
-          aria-expanded={open}
-          onClick={() => {
-            setSnapshot(open ? undefined : incoming);
-            onToggle();
-          }}
-        >
-          <span className={featured ? "text-lg font-semibold leading-tight max-md:min-h-[44px] max-md:pr-[48px] md:leading-snug" : "font-semibold leading-snug md:text-lg"}>
-            {title.trim() ? (
-              <span lang={preview.original ? item.language : undefined}>{title}</span>
-            ) : item.source + " · " + l("Pokaż oryginał", "Show original")}
-            <ChevronDown aria-hidden="true" className={`ml-1 inline size-4 text-primary ${open ? "rotate-180" : ""}`} />
-          </span>
-          <span className={`mt-1 text-xs text-muted-foreground ${featured ? "max-md:text-[0.8125rem]" : ""}`}>
-            {featured && <span className="md:hidden">{channel} · </span>}
+        <div className="min-w-0 flex-1">
+          <button
+            className={`block w-full text-pretty text-left ${item.read ? "text-muted-foreground" : ""}`}
+            aria-expanded={open}
+            onClick={() => {
+              setSnapshot(open ? undefined : incoming);
+              onToggle();
+            }}
+          >
+            <span className={featured ? "text-lg font-semibold leading-tight md:leading-snug" : "font-semibold leading-snug md:text-lg"}>
+              {title.trim() ? (
+                <span lang={preview.original ? item.language : undefined}>{title}</span>
+              ) : item.source + " · " + l("Pokaż oryginał", "Show original")}
+              {"\u2060"}<ChevronDown aria-hidden="true" className={`ml-1 inline size-4 text-primary motion-safe:transition-transform ${open ? "rotate-180" : ""}`} />
+            </span>
+          </button>
+          <div className={`mt-1 text-xs text-muted-foreground ${featured ? "max-md:text-[0.8125rem]" : ""}`}>
+            {feedLabel(item.feed)}{" · "}
             {!item.article_date ? l("Dodano ", "Added ") : ""}
             <time dateTime={item.article_date || item.first}>{time(item.article_date || item.first)}</time>
-            <span className={featured ? "max-md:hidden" : undefined}> · {feedLabel(item.feed)} · {channel}</span>
+            {" · "}
+            {primaryUrl ? (
+              <a href={primaryUrl} target="_blank" rel="noopener noreferrer" aria-label={l("Czytaj w ", "Read at ") + item.source}
+                className="relative text-primary hover:underline after:absolute after:inset-x-0 after:-inset-y-1">
+                {channel} <ExternalLink aria-hidden="true" className="inline size-3" />
+              </a>
+            ) : channel}
             {preview.original && (
               <span>{item.language && " · " + item.language.toUpperCase()} · {item.translating
                 ? l("Trwa tłumaczenie", "Translation pending")
@@ -268,10 +255,10 @@ export function Story({
               : item.tags.kind
                 ? l(" · Komentarz", " · Opinion")
                 : ""}
-          </span>
-        </button>
+          </div>
+        </div>
         <button
-          className={`grid size-10 shrink-0 place-items-center rounded-full hover:bg-muted aria-pressed:text-primary max-md:size-[44px] max-md:aria-[pressed=false]:text-muted-foreground ${featured ? "max-md:absolute max-md:right-0 max-md:top-0" : ""}`}
+          className={`grid size-10 shrink-0 place-items-center rounded-full hover:bg-muted aria-pressed:text-primary max-md:size-[44px] max-md:aria-[pressed=false]:text-muted-foreground`}
           aria-label={saveLabel}
           title={saveLabel}
           aria-pressed={item.saved}
@@ -281,32 +268,21 @@ export function Story({
           <Bookmark className="size-5" fill={item.saved ? "currentColor" : "none"} />
         </button>
       </div>
-      {open && (edition ? (
-        <StoryAnalysis brief={edition} summary={summary} newsItemId={item.news_item_id} publicationId={item.digest_run_id}>
-          {summaryContent}
-        </StoryAnalysis>
-      ) : summaryContent)}
-      {open && !current && !message && <p role="status">{l("Wczytuję…", "Loading…")}</p>}
-      {open && current && (
-        <div className="mt-3 grid grid-cols-1 gap-3 rounded-xl bg-muted/40 p-3">
-          {mobile && (featured || channel !== item.source) && (
-            <p className="text-sm text-muted-foreground">{feedLabel(item.feed)} · {item.source}</p>
-          )}
-          {!summary && <p>{l("Brak podsumowania.", "No summary available.")}</p>}
-          {[
-            ...new Map(
-              [...(current.url ? [{ url: current.url, name: current.source }] : []), ...variants].map((v) => [
-                v.url,
-                v,
-              ]),
-            ).values(),
-          ]
-            .filter((v) => /^https?:\/\//i.test(v.url))
-            .map((v) => (
-              <a key={v.url} className="text-sm underline max-md:min-h-11 max-md:py-3 max-md:font-medium max-md:text-primary" href={v.url} target="_blank" rel="noopener noreferrer">
-                {l("Czytaj w ", "Read at ")}{v.name} <ExternalLink className="inline size-3" />
-              </a>
-            ))}
+      {open && (
+        <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-150">
+          <StoryAnalysis brief={edition} summary={summary} newsItemId={item.news_item_id} publicationId={item.digest_run_id}
+            related={item.related} primaryUrl={primaryUrl} sources={[...variants, ...(item.relatedLinks ?? [])]}
+            actions={(
+              <>
+                <StoryActions item={item} pending={pending}
+                  onRead={() => patch("state", { action: "read", enabled: !item.read }, { read: !item.read })} />
+                <Recommendations sources={sources} votes={item.votes} pending={pending} message={message} onVote={submitVote} />
+              </>
+            )}>
+            {summaryContent}
+          </StoryAnalysis>
+          {!current && !message && <p role="status">{l("Wczytuję…", "Loading…")}</p>}
+          {current && !summary && !edition && <p>{l("Brak podsumowania.", "No summary available.")}</p>}
           {detail?.previous && (
             <details className="group/story">
               <summary className="group cursor-pointer max-md:flex max-md:min-h-11 max-md:list-none max-md:items-center max-md:gap-2 max-md:[&::-webkit-details-marker]:hidden">
@@ -321,30 +297,6 @@ export function Story({
                 </a>
               )}
             </details>
-          )}
-          {mobile ? (
-            <>
-              <StoryActions item={item} pending={pending}
-                onRead={() => patch("state", { action: "read", enabled: !item.read }, { read: !item.read })} />
-              <Recommendations sources={sources} votes={item.votes} pending={pending} message={message} onVote={submitVote} />
-            </>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <NewsNoteAction itemId={item.news_item_id} showLabel initialCount={item.noteCount} />
-                <button
-                  className={chip}
-                  disabled={pending}
-                  onClick={() => patch("state", { action: "read", enabled: !item.read }, { read: !item.read })}
-                >
-                  {item.read ? l("Oznacz jako nieprzeczytane", "Mark unread") : l("Przeczytane", "Mark read")}
-                </button>
-              </div>
-              {vote("topic", l("Temat", "Topic"))}
-              {[...sources].map(([id, name]) => vote("source", name, id))}
-              {vote("repetitive", l("Powtórka", "Repetition"))}
-              {vote("quality", l("Niska jakość", "Poor quality"))}
-            </>
           )}
         </div>
       )}
@@ -363,14 +315,16 @@ export function StoryActions({ item, pending, onRead }: {
   onRead: () => void;
 }) {
   const l = useLocalize();
+  const action = "size-11 rounded-full border-0 bg-transparent text-muted-foreground hover:text-primary hover:shadow-none dark:bg-transparent aria-pressed:text-primary";
+  const label = item.read ? l("Oznacz jako nieprzeczytane", "Mark as unread") : l("Oznacz jako przeczytane", "Mark as read");
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <NewsNoteAction itemId={item.news_item_id} showLabel initialCount={item.noteCount} buttonClassName={compactAction} />
-      <Button className={compactAction} variant="outline" aria-disabled={pending} onClick={onRead}>
-        <Check aria-hidden="true" />
-        {item.read ? l("Oznacz jako nieprzeczytane", "Mark as unread") : l("Oznacz jako przeczytane", "Mark as read")}
+    <>
+      <NewsNoteAction itemId={item.news_item_id} initialCount={item.noteCount} buttonClassName={action} />
+      <Button className={action} variant="ghost" disabled={pending} onClick={onRead}
+        title={label} aria-label={label} aria-pressed={item.read}>
+        <Check aria-hidden="true" strokeWidth={item.read ? 3 : 2} />
       </Button>
-    </div>
+    </>
   );
 }
 
@@ -565,7 +519,12 @@ export function Today({ initial, today, panel, stream }: { stream?: StreamedBrie
       const update: TodayPage | import('@/lib/today').TodayContinuation = await result.json();
       if (append && update.version !== page.version) throw Error();
       if (c.signal.aborted) return;
-      if (append) setPage({ ...page, cursor: update.cursor, items: [...page.items, ...update.items] });
+      if (append) setPage(previous => {
+        if (previous.cursor !== page.cursor || previous.version !== page.version) return previous;
+        const seen = new Set(previous.items.map(item => item.news_item_id));
+        const additions = update.items.filter(item => !seen.has(item.news_item_id) && seen.add(item.news_item_id));
+        return { ...previous, cursor: update.cursor, items: [...previous.items, ...additions] };
+      });
       else if ('date' in update) setPage(update);
       else throw Error();
       setFilters(next);
