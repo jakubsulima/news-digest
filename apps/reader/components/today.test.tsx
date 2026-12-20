@@ -11,6 +11,7 @@ vi.mock("@/lib/actions", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 
 const item: TodayPage["items"][number] = {
+  sourceUrl: null, related: undefined, relatedLinks: undefined,
   news_item_id: "1", digest_run_id: "run", title: "Original headline", source: "Daily",
   language: "en", limited: false, feed: "software", change: "earlier", tags: { kind: null },
   first: "2026-12-13T05:07:00Z", article_date: null, translation: null, translating: true,
@@ -44,7 +45,8 @@ it.each([true, false])("only shows the selected summary below metadata when expa
   expect(closed).not.toContain("<a ");
   const opened = story(data, true, mobile);
   expect(opened).toContain('aria-expanded="true"');
-  expect(opened.split("</button>").at(-1)).toContain(summary);
+  expect(opened.indexOf(summary)).toBeGreaterThan(opened.indexOf("</time>"));
+  expect(opened.indexOf(summary)).toBeLessThan(opened.indexOf("Dodaj notatkę"));
   expect(opened.split(summary)).toHaveLength(2);
 });
 
@@ -73,6 +75,13 @@ it("shows only paragraphs and watch signals citing the selected publication", ()
   expect(html).toContain("Relevant signal");
   expect(html).not.toMatch(/Another story|Old analysis|Other signal/);
   expect(render("3")).toContain("no separate analysis");
+  const grouped = renderToStaticMarkup(
+    <Story item={{ ...item, news_item_id: "3", related: [{ id: "1", run: "run", source: "Daily" }] }}
+      featured open edition={edition} preview={previewFor(item, "en")} showChange={false}
+      onToggle={() => {}} onPatch={() => {}} />,
+  );
+  expect(grouped).toContain("Shared analysis");
+  expect(grouped).not.toContain("Old analysis");
 });
 
 it("keeps a selected empty filter and hides inactive zeros and first-visit changes", () => {
@@ -158,13 +167,13 @@ it.each([
     .toContain(quantity);
 });
 
-it.each([false, true])("uses full text buttons for read=%s", read => {
+it.each([false, true])("labels icon buttons for read=%s", read => {
   const html = renderToStaticMarkup(
     <ReaderLocaleProvider locale="pl">
       <StoryActions item={{ ...item, read }} pending={false} onRead={() => {}} />
     </ReaderLocaleProvider>,
   );
-  expect(html).toContain("Notatka");
+  expect(html).toContain("Dodaj notatkę");
   expect(html).toContain(read ? "Oznacz jako nieprzeczytane" : "Oznacz jako przeczytane");
   expect(html).not.toContain('data-size="icon-lg"');
 });

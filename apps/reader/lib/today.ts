@@ -192,6 +192,9 @@ async function buildToday(
       return {
         news_item_id: item.news_item_id,
         digest_run_id: item.digest_run_id,
+        sourceUrl: item.source_url,
+        related: item.related,
+        relatedLinks: item.related?.length ? item.related_links : undefined,
         title: item.title,
         source: item.source,
         language: item.language,

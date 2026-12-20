@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, ArrowRight, Clock3, Ellipsis, ExternalLink, ListTree, Newspaper, ShieldCheck } from "lucide-react";
+import { articleKey } from "@/lib/story-url";
+import { Info, ChevronDown, ArrowRight, Clock3, Ellipsis, ExternalLink, ListTree, Newspaper, ShieldCheck } from "lucide-react";
 import { Dialog } from "@base-ui/react/dialog";
 import { noteSources, watchDraft, watchSignal } from "@/lib/watch-signal";
 import { ReadingNavigation } from "./reading-navigation";
@@ -419,50 +420,111 @@ function ReadingContent({ brief, watch, heading, lead, contents, onContents }: {
   );
 }
 
-export function StoryAnalysis({ brief, newsItemId, publicationId, summary, children }: {
-  brief: DigestBrief; newsItemId: string; publicationId: string; summary: string; children: ReactNode;
+export function StoryAnalysis({ brief, newsItemId, publicationId, summary, children, sources, primaryUrl, related, actions }: {
+  primaryUrl?: string;
+  related?: { id: string; run: string; source: string; url?: string | null }[];
+  actions: ReactNode;
+  brief?: DigestBrief;
+  newsItemId: string;
+  publicationId: string;
+  summary: string;
+  children: ReactNode;
+  sources: { url: string; name: string }[];
 }) {
   const l = useLocalize();
-  const matches = (ref: DigestBriefReference) =>
-    ref.newsItemId === newsItemId && (ref.publicationId ?? brief.digestRunId) === publicationId;
-  const sections = brief.sections.flatMap(section => {
-    const paragraphs = section.paragraphs.filter(p => p.references.some(matches) && p.text.trim());
-    return paragraphs.length ? [{ ...section, paragraphs }] : [];
-  });
-  const watchlist = brief.watchlist.filter(item => item.references.some(matches));
-  const impact = !sections.length && brief.highlights.find(matches)?.whyItMatters.trim();
-
-  if (!sections.length && !watchlist.length && !impact) {
-    return <>{children}<p className="mt-3 text-sm text-muted-foreground">
-      {l("W tym wydaniu nie ma osobnej analizy tej wiadomości.", "This edition has no separate analysis for this story.")}
-    </p></>;
+  const [expanded, setExpanded] = useState(false);
+  const label = l("Szczegóły", "Details");
+  const matches = (ref: DigestBriefReference) => {
+    const run = ref.publicationId ?? brief?.digestRunId;
+    return (ref.newsItemId === newsItemId && run === publicationId) ||
+      related?.some(item => item.id === ref.newsItemId && item.run === run);
+  };
+  const paragraphs = brief?.sections.flatMap(section =>
+    section.paragraphs.filter(p => p.references.some(matches) && p.text.trim())
+  ).filter((p, index, list) => list.findIndex(other => other.text.trim() === p.text.trim()) === index) ?? [];
+  const watchlist = brief?.watchlist.filter(item => item.references.some(matches)) ?? [];
+  const highlight = brief?.highlights.find(matches);
+  const impact = !paragraphs.length && highlight?.whyItMatters.trim();
+  const hasAnalysis = paragraphs.length > 0 || !!impact || watchlist.length > 0;
+  const showSummary = !!summary && summary.trim() !== impact && !paragraphs.some(p => p.text.trim() === summary.trim());
+  const links = new Map<string, { url: string; name: string }>();
+  const primaryKey = articleKey(primaryUrl) ?? primaryUrl;
+  function addSource(url: string | null | undefined, name: string, id?: string) {
+    const href = url && /^https?:\/\//i.test(url) ? url : id ? `/news/${id}?from=%2F` : null;
+    if (!href || (id === newsItemId && primaryUrl && href.startsWith("/"))) return;
+    const key = articleKey(href) ?? href;
+    if (key !== primaryKey) links.set(key, { url: href, name });
   }
-
+  for (const source of sources) addSource(source.url, source.name);
+  for (const item of related ?? []) addSource(item.url, item.source, item.id);
+  const citations = [...paragraphs, ...watchlist].flatMap(item => item.references);
+  if (highlight) citations.push(highlight);
+  for (const ref of citations) addSource(ref.sourceUrl, ref.source, ref.newsItemId);
+  const details = links.size > 0 || paragraphs.some(p => p.support) || (hasAnalysis && showSummary);
   return (
-    <div className="mt-3 space-y-3 border-l-2 border-primary/50 pl-3">
-      <h3 className="text-sm font-semibold text-primary">{l("Analiza wiadomości", "Story analysis")}</h3>
-      {impact && <p className="leading-relaxed">{impact}</p>}
-      <BriefAnalysis brief={{ sections, watchlist }} compact />
-      {summary.trim() !== impact && !sections.some(s => s.paragraphs.some(p => p.text.trim() === summary.trim())) && children}
-    </div>
+    <>
+      {hasAnalysis ? (
+        <section className="mt-2 space-y-2 text-[0.9375rem] leading-6 md:text-base md:leading-7">
+          {impact && <p>{impact}</p>}
+          {paragraphs.map((p, index) => <p key={index}>{p.text}</p>)}
+          {watchlist.length > 0 && (
+            <details className="group/expand">
+              <Disclosure>{l("Co obserwować", "What to watch")}</Disclosure>
+              {watchlist.map((item, index) => (
+                <p key={index}><strong>{item.signal}</strong> {item.why}</p>
+              ))}
+            </details>
+          )}
+        </section>
+      ) : (
+        <>
+          {children}
+          {brief && <p className="mt-2 text-xs text-muted-foreground">
+            {l("W tym wydaniu nie ma osobnej analizy tej wiadomości.", "This edition has no separate analysis for this story.")}
+          </p>}
+        </>
+      )}
+      <div className="-ml-2 mt-1 flex items-center gap-1 text-muted-foreground">
+        {actions}
+        {details && (
+          <button type="button" className="grid size-11 place-items-center rounded-full hover:bg-muted aria-expanded:text-primary"
+            aria-label={label} title={label} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            <Info className="size-4" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {expanded && details && (
+        <div className="border-t pb-2 text-sm">
+          {hasAnalysis && showSummary ? children : null}
+          {[...links].map(([key, { url, name }]) => (
+            <a key={key} href={url} target={url.startsWith("/") ? undefined : "_blank"} rel="noopener noreferrer"
+              className="mr-3 inline-flex min-h-11 max-w-full items-center gap-1 text-primary hover:underline">
+              {name}<ExternalLink className="size-3 shrink-0" aria-hidden="true" />
+            </a>
+          ))}
+          {paragraphs.map((p, index) => p.support && (
+            <div key={index} className="mt-2 text-xs text-muted-foreground">
+              {paragraphs.length > 1 && <span>{l("Akapit", "Paragraph")} {index + 1} · {p.references.map(r => r.source).join(", ")}</span>}
+              <EvidenceSupport plain support={p.support} />
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
-function BriefAnalysis({ brief, mobileActions, compact }: {
-  brief: Pick<DigestBrief, "sections" | "watchlist"> & { coverageNote?: string };
-  mobileActions?: boolean;
-  compact?: boolean;
-}) {
+function BriefAnalysis({ brief, mobileActions }: { brief: DigestBrief; mobileActions?: boolean }) {
   const l = useLocalize();
   return (
         <div className="grid grid-cols-1 gap-8 md:gap-10">
           {brief.sections.map((section, sectionIndex) => (
             <article key={`${section.category}-${section.title}`}>
-              {!compact && <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h2 id={mobileActions ? "brief-topic-" + sectionIndex : undefined} tabIndex={mobileActions ? -1 : undefined} className="scroll-mt-4 text-lg font-semibold tracking-tight md:text-xl">{section.title}</h2>
                 <span className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">{section.category}</span>
                 {section.kind === "short" ? <span className="text-xs text-muted-foreground">{l("W skrócie", "In brief")}</span> : null}
-              </div>}
+              </div>
               <div className="grid grid-cols-1 gap-4 text-[0.98rem] leading-7 text-foreground/90 md:text-base md:leading-8">
                 {section.paragraphs.map((paragraph, index) => (
                   <div key={`${section.title}-${index}`}>
@@ -480,8 +542,8 @@ function BriefAnalysis({ brief, mobileActions, compact }: {
           ))}
 
           {brief.watchlist.length ? (
-            <section className="rounded-xl border border-primary/20 bg-primary/[0.045] p-4 md:p-5" aria-labelledby={compact ? undefined : "brief-watchlist-heading"}>
-              <h2 id={compact ? undefined : "brief-watchlist-heading"} tabIndex={mobileActions ? -1 : undefined} className="scroll-mt-5 text-lg font-semibold tracking-tight md:text-xl">
+            <section className="rounded-xl border border-primary/20 bg-primary/[0.045] p-4 md:p-5" aria-labelledby="brief-watchlist-heading">
+              <h2 id="brief-watchlist-heading" tabIndex={mobileActions ? -1 : undefined} className="scroll-mt-5 text-lg font-semibold tracking-tight md:text-xl">
                 {l("Co obserwować", "What to watch")}
               </h2>
               <ul className="mt-4 grid gap-4">
@@ -500,10 +562,10 @@ function BriefAnalysis({ brief, mobileActions, compact }: {
             </section>
           ) : null}
 
-          {brief.coverageNote && <p className="border-t pt-4 text-xs leading-6 text-muted-foreground">
+          <p className="border-t pt-4 text-xs leading-6 text-muted-foreground">
             <span className="font-semibold text-foreground/70">{l("Ograniczenia materiału: ", "Material limits: ")}</span>
             {brief.coverageNote}
-          </p>}
+          </p>
         </div>
 
   );
