@@ -1,70 +1,43 @@
-# Daily News Digest Context
+# Daily News Digest — model produktu
 
-Daily News Digest is a private hosted news reader and digest builder.
+Prywatny czytnik grupuje wiadomości z wielu źródeł w tematy, ustala kolejność
+i przygotowuje podsumowanie. Produkcja działa na Vercel i Supabase niezależnie od lokalnego n8n.
 
-## Language
+## Przebieg i ponowienia
 
-**Hosted Production**
-The Vercel-deployed Next.js app and cron-triggered digest pipeline.
+- **Operator** to uprawniony użytkownik. **Run Trigger** rozpoczyna przebieg.
+  Jednocześnie może trwać tylko jeden. Vercel Cron przesuwa istniejący przebieg.
+- **Digest Builder** wykonuje zapisane, ponawialne etapy (**Pipeline Stage**).
+  **Stage Executor** wykonuje ograniczoną porcję pracy. Każdy zapis wymaga
+  aktualnego uprawnienia do etapu (**Stage Lease**).
+- Przed pobraniem danych zamroź **Source Portfolio** z wyborem źródeł,
+  eksploracją, próbami i pominięciami. Ponowienia korzystają z tego samego wyboru.
+  Automatyczne zmiany źródeł wymagają zgody i wystarczającej historii.
+- Supabase przechowuje stan przebiegu (**Digest State**). W v2 mechanizm
+  nadzorczy w bazie wznawia porzucone zadania także po zamknięciu czytnika.
 
-**Digest Builder**
-The TypeScript pipeline that turns configured RSS sources into ranked reader items.
+## Od źródła do czytnika
 
-**Pipeline Memory**
-Historical Supabase records used to recognize repeated or changed stories.
+- **Source Item** to surowy wpis RSS/Atom z danego przebiegu. Po normalizacji
+  artykuły opisujące tę samą historię łączy trwały **Story Cluster**.
+  **Pipeline Memory** pomaga wykryć powtórzenia i aktualizacje między przebiegami.
+- **Reader Item** reprezentuje historię w czytniku. W widoku „Dzisiaj”
+  usuwaj duplikaty przed ustaleniem kolejności i podziałem na strony.
+- **Recommendation Decision** zapisuje wersję reguł i powody kwalifikacji,
+  wyboru, pozycji lub eksploracji. Pozwala porównywać reguły w trybie obserwacji.
+- **Exposure** licz dopiero po odpowiednio długiej widoczności karty na ekranie.
+  **Preference Signal** opisuje reakcję na temat, podmiot, źródło, powtarzalność lub jakość.
+- **Reader Note** jest prywatną notatką powiązaną z historią. Zachowuje kopię
+  źródeł po usunięciu wpisu i nie wpływa na preferencje.
 
-**Pipeline Stage**
-A persisted, retryable unit of digest-building work.
+## Publikacja i retencja
 
-**Reader Item**
-A story prepared for the private reader feed.
-
-**Source Item**
-A raw item received from a configured news source during a digest run.
-
-**Run Trigger**
-The user action or schedule that starts a digest run.
-
-**Operator**
-An allowed user who can start and observe digest runs.
-
-**Stage Executor**
-The Vercel cron endpoint that advances one bounded unit of pipeline work.
-
-**Digest State**
-The Supabase record of runs, stages, source items, articles, story clusters, snapshots, and reader items.
-
-**Recommendation Decision**
-A versioned explanation of why a Story Cluster was eligible, selected, ranked, or explored.
-
-**Exposure**
-A Reader Item that was actually visible to the Operator long enough to count as recommendation evidence.
-
-**Source Portfolio**
-The immutable source selection snapshot used by one digest run, including selected, exploration, probe, and skipped sources.
-
-**Preference Signal**
-Explicit or behavioral evidence about a topic, entity, source, repetition, or quality.
-
-**Reader Note**
-Private, durable knowledge captured by the Operator from a Reader Item or Article and centered on its Story Cluster.
-
-**Brief Job**
-Frozen, hashed input and durable retry state for one v2 AI briefing.
-
-**Stage Lease**
-A time-bounded ownership token that fences every worker write.
-
-## Relationships
-
-- Hosted Production does not depend on local workflow automation.
-- The Digest Builder uses Pipeline Memory to produce Reader Items.
-- Only one digest run may be active at a time.
-- A Run Trigger starts a run; the Stage Executor advances it.
-- Source Items are per-run evidence before they become Pipeline Memory.
-- Reader Items are durable story-cluster projections retained for 90 days; saved items, Pipeline Memory, and run history are retained longer.
-- Recommendation Decisions are versioned so policy changes can run in shadow mode and be audited.
-- An Exposure is recorded from actual Reader visibility, not from inclusion in a feed response.
-- A Source Portfolio is frozen before a run fetches sources and is reused when that run retries.
-- A Reader Note keeps source snapshots, survives Reader Item retention, and does not train Preference Signals.
-- Pipeline v2 publishes Reader Items before a separately leased Brief Job; a database watchdog, not the browser, recovers abandoned work.
+- W v2 najpierw opublikuj wiadomości i podsumowanie regułowe. Osobne zadanie
+  **Brief Job** ma własną dzierżawę, utrwalone dane wejściowe, ich skrót i stan ponowień.
+  „Retry AI” powtarza podsumowanie i finalizację na tych samych danych.
+- Po 90 dniach od ostatniego wyboru można usunąć niezapisane historie bez notatek.
+  Zachowaj zapisane historie, notatki i zamrożone dane podsumowań. Pamięć procesu
+  i dane tymczasowe mają [osobne zasady retencji](README.md#data-retention).
+- [Decyzje architektoniczne](docs/adr/) opisują tożsamość historii, rekomendacje,
+  notatki i obsługę AI. [Instrukcja uruchomienia v2](README.md#enable-and-operate-pipeline-v2)
+  zawiera wymagania wdrożenia i wycofania zmian.
