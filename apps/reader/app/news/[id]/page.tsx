@@ -1,3 +1,4 @@
+import { RecentPage } from "@/components/recent-pages";
 import { ExternalLink, Info, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { notFound } from "next/navigation";
 
@@ -60,8 +61,8 @@ function localizedPriority(score: number, locale: ReaderLocale) {
 export default async function NewsDetailPage({ params, searchParams }: NewsDetailPageProps) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const returnHref = normalizeNewsListHref(Array.isArray(query?.from) ? query.from[0] : query?.from);
-  const [user, locale] = await Promise.all([requireCurrentReader(), getReaderLocale()]);
-  const item = await getReaderNewsItem(id, user.id);
+  const user = await requireCurrentReader();
+  const [locale, item] = await Promise.all([getReaderLocale(), getReaderNewsItem(id, user.id)]);
 
   if (!item) {
     notFound();
@@ -78,7 +79,7 @@ export default async function NewsDetailPage({ params, searchParams }: NewsDetai
     : localize(locale, "niezależnych źródeł", "independent sources");
 
   return (
-    <>
+    <RecentPage>
     <main className="mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-4 overflow-x-clip px-4 py-5 sm:px-6 sm:py-7">
       <PageHeader
         backHref={returnHref}
@@ -242,6 +243,6 @@ export default async function NewsDetailPage({ params, searchParams }: NewsDetai
         </CardContent>
       </Card>
     </main>
-    </>
+    </RecentPage>
   );
 }

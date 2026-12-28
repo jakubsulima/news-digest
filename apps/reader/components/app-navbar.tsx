@@ -57,7 +57,6 @@ export function AppNavbar({ email, hideMobileBrand, mobileContext, signOut }: Ap
 
             return (
               <Link
-                prefetch={false}
                 key={item.href}
                 href={item.href === "/news" ? newsHref : item.href}
                 className={cn(

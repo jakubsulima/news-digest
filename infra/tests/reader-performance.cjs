@@ -167,6 +167,36 @@ async function run(browser, storageState, iteration, scenario) {
   }
   await page.close();
 }
+async function checkRecentPage(browser, storageState) {
+  const page = await browser.newPage({ storageState, viewport: { width: 390, height: 844 }, isMobile: true });
+  page.setDefaultTimeout(6000);
+  const original = rows[0].title;
+  let resume;
+  const paused = new Promise((resolve) => { resume = resolve; });
+  try {
+    await page.goto(base + "news");
+    await page.getByText(original, { exact: true }).first().waitFor();
+    await page.locator('.mobile-bottom-nav a[href="/notebook"]').click();
+    await page.locator('form[action="/notebook"]').waitFor();
+
+    rows[0].title = "Nowy tytuł po odświeżeniu";
+    await page.route("**/news?*", async (route) => {
+      if (route.request().headers().rsc) await paused;
+      await route.continue();
+    });
+    await page.locator('.mobile-bottom-nav a[href="/news"]').click();
+    const preview = page.locator("[data-reader-preview][inert]");
+    await preview.getByText(original, { exact: true }).first().waitFor();
+    assert.equal(await preview.locator("script, input[type=hidden], input[type=password]").count(), 0);
+    resume();
+    await page.getByText(rows[0].title, { exact: true }).first().waitFor();
+    assert.equal(await preview.count(), 0);
+  } finally {
+    resume();
+    rows[0].title = original;
+    await page.close();
+  }
+}
 function report() {
   for (const sample of Object.values(samples))
     for (const [k, list] of Object.entries(sample.values)) {
@@ -199,6 +229,7 @@ server.listen(54321, "127.0.0.1", async () => {
     const storage = await login.context().storageState();
     state.generated = state.wholeDay = true;
     if (process.env.CHECK_READER) {
+      await checkRecentPage(browser, storage);
       const initial = await (await login.request.get(base + "api/today")).json();
       assert(initial.cursor);
       const continuation = base + "api/today?cursor=" + initial.cursor;
@@ -213,7 +244,7 @@ server.listen(54321, "127.0.0.1", async () => {
       assert(Array.isArray(legacy.failures));
       assert.equal((await login.request.get(base + "api/news-feed?cursor=v2.broken")).status(), 409);
       // Isolate server renders from link prefetches, visit writes and exposure events.
-      for (const path of ["", "news", "news?period=history&sort=latest"]) {
+      for (const path of ["", "news", "news?period=history&sort=latest", "settings", "settings?settingsTab=configuration"]) {
         state.trace.length = 0;
         const response = await login.request.get(base + path);
         assert.equal(response.status(), 200);
@@ -224,11 +255,20 @@ server.listen(54321, "127.0.0.1", async () => {
           assert.equal(calls("today_headings").length, 1);
           assert.equal(calls("news_items").length, 0);
           assert.equal(calls("digest_publications").length, 3);
+        } else if (path.startsWith("settings")) {
+          assert.equal(calls("reader_sources").length, 0);
+          assert.equal(calls("digest_recommendation_decisions").length, 0);
+          assert.equal(calls("reader_feed_events").length, path === "settings" ? 1 : 0);
         } else {
-          assert.deepEqual(
-            calls("news_items").map((c) => c.rows),
-            path === "news" ? [1, 20, 1, 20] : [500, 1, 20],
-          );
+          const counts = calls("news_items").map((c) => c.rows);
+          if (path === "news") {
+            // The edition and saved items can arrive in either order.
+            assert.equal(counts[0], 1);
+            assert.deepEqual(counts.slice(1, -1).sort((a, b) => a - b), [1, 20]);
+            assert.equal(counts.at(-1), 20);
+          } else {
+            assert.deepEqual(counts, [500, 1, 20]);
+          }
         }
       }
       state.trace.length = 0;

@@ -1,7 +1,12 @@
+import { RecentPreview } from "@/components/recent-pages";
 import { NewsCardSkeleton } from "@/components/news-card-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function NewsLoading() {
+  return <RecentPreview><PageSkeleton /></RecentPreview>;
+}
+
+function PageSkeleton() {
   return (
     <>
       <header className="sticky top-0 z-40 border-b bg-background/92 backdrop-blur-xl">

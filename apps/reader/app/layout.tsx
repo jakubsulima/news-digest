@@ -1,3 +1,5 @@
+import { getCurrentReader } from "@/lib/auth";
+import { RecentPagesProvider } from "@/components/recent-pages";
 import type { Metadata, Viewport } from "next";
 
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
@@ -43,14 +45,16 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const locale = await getReaderLocale();
+  const [locale, user] = await Promise.all([getReaderLocale(), getCurrentReader()]);
 
   return (
     <html lang={locale} suppressHydrationWarning>
       <body>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
         <ReaderLocaleProvider locale={locale}>
-          {children}
+          <RecentPagesProvider account={user?.id} locale={locale}>
+            {children}
+          </RecentPagesProvider>
           <MobileBottomNav />
         </ReaderLocaleProvider>
       </body>

@@ -1,3 +1,4 @@
+import { RecentPreview } from "@/components/recent-pages";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -16,6 +17,10 @@ function SettingsCardSkeleton({ rows = 2 }: { rows?: number }) {
 }
 
 export default function SettingsLoading() {
+  return <RecentPreview><PageSkeleton /></RecentPreview>;
+}
+
+function PageSkeleton() {
   return (
     <>
       <header className="sticky top-0 z-50 border-b bg-background/92 backdrop-blur-xl">

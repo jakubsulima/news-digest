@@ -1,6 +1,11 @@
+import { RecentPreview } from "@/components/recent-pages";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function Loading() {
+  return <RecentPreview><PageSkeleton /></RecentPreview>;
+}
+
+function PageSkeleton() {
   return (
     <>
       <header className="max-md:hidden sticky top-0 z-40 border-b bg-background/92 backdrop-blur-xl">

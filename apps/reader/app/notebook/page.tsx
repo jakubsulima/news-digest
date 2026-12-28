@@ -1,3 +1,4 @@
+import { RecentPage } from "@/components/recent-pages";
 import { AppNavbar } from "@/components/app-navbar";
 import { createSupabaseServerClient } from "@/lib/supabase";
 import { Search } from "lucide-react";
@@ -54,9 +55,14 @@ function notebookHref({ cursor, kind, page = 1, query, status }: { cursor?: stri
   return encoded ? `/notebook?${encoded}` : "/notebook";
 }
 
+async function signOut() {
+  "use server";
+  const supabase = await createSupabaseServerClient();
+  await supabase.auth.signOut();
+}
+
 export default async function NotebookPage({ searchParams }: NotebookPageProps) {
   const user = await requireCurrentReader();
-  const locale = await getReaderLocale();
   const params = await searchParams;
   const cursor = first(params?.cursor) || null;
   const query = first(params?.q)?.trim().slice(0, 200) || "";
@@ -66,12 +72,14 @@ export default async function NotebookPage({ searchParams }: NotebookPageProps) 
   const status = rawStatus === "all" ? null : READER_NOTE_STATUSES.includes(rawStatus as ReaderNoteStatus) ? rawStatus as ReaderNoteStatus : "open";
   const requestedPage = Number.parseInt(first(params?.page) || "1", 10);
   const page = Number.isFinite(requestedPage) ? Math.max(1, requestedPage) : 1;
-  const notesPage = await getReaderNotes(user.id, { cursor, kind, limit: PAGE_SIZE, query, status });
+  const [locale, notesPage] = await Promise.all([
+    getReaderLocale(),
+    getReaderNotes(user.id, { cursor, kind, limit: PAGE_SIZE, query, status }),
+  ]);
   const currentPage = page;
 
   return (
-    <>
-    <AppNavbar email={user.email??"Reader"} signOut={async()=>{"use server";await (await createSupabaseServerClient()).auth.signOut()}}/>
+    <RecentPage header={<AppNavbar email={user.email ?? "Reader"} signOut={signOut} />}>
     <main className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-4 py-5 sm:px-6 sm:py-7">
       <PageHeader
         backHref={null}
@@ -122,6 +130,6 @@ export default async function NotebookPage({ searchParams }: NotebookPageProps) 
         </nav>
       ) : null}
     </main>
-    </>
+    </RecentPage>
   );
 }

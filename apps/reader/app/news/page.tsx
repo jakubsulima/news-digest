@@ -1,3 +1,4 @@
+import { RecentPage } from "@/components/recent-pages";
 import { renderSettings } from "@/lib/digest-settings";
 import { AppNavbar } from "@/components/app-navbar";
 import { NewsFeed } from "@/components/news-feed";
@@ -45,8 +46,7 @@ export default async function NewsPage({ searchParams }: NewsPageProps) {
   }, renderSettings(user.id)), getReaderLocale()]);
 
   return (
-    <>
-      <AppNavbar email={user.email || "Reader"} mobileContext={localize(locale, "Wszystkie newsy", "All news")} signOut={signOut} />
+    <RecentPage header={<AppNavbar email={user.email || "Reader"} mobileContext={localize(locale, "Wszystkie newsy", "All news")} signOut={signOut} />}>
       <main
         id="page-top"
         className="mx-auto flex w-full max-w-5xl scroll-mt-20 flex-col gap-4 px-4 py-4 sm:px-6 sm:py-6"
@@ -66,6 +66,6 @@ export default async function NewsPage({ searchParams }: NewsPageProps) {
           initialView={activeView}
         />
       </main>
-    </>
+    </RecentPage>
   );
 }

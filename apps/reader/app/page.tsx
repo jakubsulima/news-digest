@@ -1,3 +1,5 @@
+import { RecentPage } from "@/components/recent-pages";
+import Link from "next/link";
 import { renderSettings } from "@/lib/digest-settings";
 import { z } from "zod";
 import { Today } from "@/components/today";
@@ -71,8 +73,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       ) : null,
   };
   return (
-    <>
-      <AppNavbar hideMobileBrand={!!page} email={user.email || "Reader"} signOut={signOut} />
+    <RecentPage header={<AppNavbar hideMobileBrand={!!page} email={user.email || "Reader"} signOut={signOut} />}>
       <main id="page-top" className="mx-auto w-full max-w-3xl px-4 pb-24 md:px-6 md:pt-5">
         {page ? (
           <Today key={user.id + locale + (day ?? "")} stream={stream?.result} initial={page} today={getWarsawDate()} panel={panel} />
@@ -86,15 +87,15 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             <p className="py-10">
               {localize(locale, "Brak wydarzeń.", "No stories yet.")}
               {day && (
-                <a className="ml-2 underline" href="/">
+                <Link className="ml-2 underline" href="/">
                   {localize(locale, "Dzisiaj", "Today")}
-                </a>
+                </Link>
               )}
             </p>
           </>
         )}
       </main>
-    </>
+    </RecentPage>
   );
 }
 
@@ -129,8 +130,7 @@ async function legacyHome(user:Awaited<ReturnType<typeof requireCurrentReader>>)
     : localize(locale, "Dzisiaj", "Today");
 
   return (
-    <>
-      <AppNavbar email={user.email || "Reader"} mobileContext={digestDateLabel} signOut={signOut} />
+    <RecentPage header={<AppNavbar email={user.email || "Reader"} mobileContext={digestDateLabel} signOut={signOut} />}>
       <main
         id="page-top"
         className="mx-auto flex w-full max-w-4xl scroll-mt-20 flex-col gap-0 px-4 md:gap-4 md:px-6 md:py-6"
@@ -159,6 +159,6 @@ async function legacyHome(user:Awaited<ReturnType<typeof requireCurrentReader>>)
         />
         {brief ? <DigestBriefCard brief={brief} canRetryAi={digestRun?.id === brief.digestRunId && digestRun?.status === "succeeded" && ["fallback", "skipped", "failed"].includes(digestRun.briefJob?.status || "")} interactionsByNewsItemId={interactionsByNewsItemId} /> : null}
       </main>
-    </>
+    </RecentPage>
   );
 }

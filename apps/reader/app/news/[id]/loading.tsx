@@ -1,7 +1,12 @@
+import { RecentPreview } from "@/components/recent-pages";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function Loading() {
+  return <RecentPreview><PageSkeleton /></RecentPreview>;
+}
+
+function PageSkeleton() {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-5 sm:px-6 sm:py-7">
       <header className="flex items-start gap-3">
