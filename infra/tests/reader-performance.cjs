@@ -174,16 +174,16 @@ async function checkRecentPage(browser, storageState) {
   let resume;
   const paused = new Promise((resolve) => { resume = resolve; });
   try {
+    const hydrated = page.waitForRequest("**/api/reader/visit");
     await page.goto(base + "news");
+    await hydrated;
     await page.getByText(original, { exact: true }).first().waitFor();
     await page.locator('.mobile-bottom-nav a[href="/notebook"]').click();
     await page.locator('form[action="/notebook"]').waitFor();
 
     rows[0].title = "Nowy tytuł po odświeżeniu";
-    await page.route("**/news?*", async (route) => {
-      if (route.request().headers().rsc) await paused;
-      await route.continue();
-    });
+    // Keep Next's loading boundary available while the new data is pending.
+    state.holdNews = paused;
     await page.locator('.mobile-bottom-nav a[href="/news"]').click();
     const preview = page.locator("[data-reader-preview][inert]");
     await preview.getByText(original, { exact: true }).first().waitFor();
@@ -193,6 +193,7 @@ async function checkRecentPage(browser, storageState) {
     assert.equal(await preview.count(), 0);
   } finally {
     resume();
+    delete state.holdNews;
     rows[0].title = original;
     await page.close();
   }

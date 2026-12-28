@@ -128,6 +128,7 @@ function createFixture() {
         .filter((r) => r.report_date === p_date && Date.parse(r.published_at) <= Date.parse(p_until))
         .map(({ card, ...rest }) => rest);
     } else if (t === "news_items") {
+      if (state.holdNews) await state.holdNews;
       data = rows.filter(
         (r) =>
           (!p.has("id") || p.get("id").includes(r.id)) &&
