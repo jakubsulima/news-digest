@@ -241,3 +241,19 @@ export function readingIntro(summary: string, lead: string) {
   if (!start || !independent(sentences[start])) return { collapsed: "", visible: summary };
   return { collapsed: sentences.slice(0, start).join(" "), visible: sentences.slice(start).join(" ") };
 }
+
+// Compare source text, never a translation against an original.
+export function storyChange(current: { title: string; summary: string }, previous: typeof current) {
+  const clean = (s: string) => s.trim().replace(/\s+/g, " ");
+  const before = storyText(previous.summary).map(clean);
+  const after = storyText(current.summary).map(clean);
+  const added = after.find(s => !before.includes(s));
+  const removed = before.find(s => !after.includes(s));
+  if (added && added.length <= 420) {
+    return { now: added, before: removed && removed.length <= 420 ? removed : undefined };
+  }
+  if (clean(current.title) !== clean(previous.title)) {
+    return { now: current.title, before: previous.title };
+  }
+  return null;
+}

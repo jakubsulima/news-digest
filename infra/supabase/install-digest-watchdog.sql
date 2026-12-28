@@ -16,5 +16,7 @@ select cron.schedule('digest-stage-watchdog-v2','* * * * *',format($job$
   where exists (
     select 1 from public.pipeline_stage_runs s join public.digest_runs r on r.id=s.digest_run_id
     where r.status in ('queued','running') and ((s.status='queued' and coalesce(s.next_attempt_at,now())<=now()) or (s.status='running' and s.lease_expires_at<=now()))
+  ) or exists (
+    select from private.edition_alerts where due_at <= now() and created_at > now()-interval '2 hours'
   );
 $job$, :'app_url', :'cron_secret_name'));

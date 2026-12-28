@@ -8,7 +8,7 @@ import { useLocalize, useReaderLocale } from "./reader-locale-provider";
 import { committedBrief, type BriefRevision, DigestRunPanel, type DigestRunPanelProps } from "./digest-run-panel";
 import { Recommendations } from "./recommendation-panel";
 import { Button } from "./ui/button";
-import { selectLead, storyPreview } from "@/lib/story-text";
+import { selectLead, storyChange, storyPreview } from "@/lib/story-text";
 import type { TodayPage, todayDetails } from "@/lib/today";
 import type { DigestBrief, StreamedBrief, getLatestDigestBrief } from "@/lib/digest-brief";
 import { localeTag } from "@/lib/reader-locale";
@@ -197,6 +197,8 @@ export function Story({
     source: l("Doszło źródło", "New source"),
   }[item.change];
   const current = detail?.current;
+  const delta = current && detail?.previous && item.change !== "source"
+    ? storyChange(current, detail.previous) : null;
   const localizedSummary = !preview.original && (
     (translated && detail?.translation?.trim()) ||
     (item.language === locale && current?.summary.trim()) ||
@@ -270,6 +272,17 @@ export function Story({
       </div>
       {open && (
         <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-top-1 motion-safe:duration-150">
+          {delta && detail?.previous && (
+            <section className="mt-3 space-y-1 border-l-2 border-primary pl-3 text-sm leading-6">
+              <h3 className="font-semibold">{l("Co się zmieniło?", "What changed?")}</h3>
+              {delta.before && <p className="text-muted-foreground">
+                {new Date(detail.previous.at).toLocaleString(localeTag(locale), {
+                  day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Warsaw",
+                })} · {detail.previous.source} — {delta.before}
+              </p>}
+              <p>{l("Teraz", "Now")} · {current?.source} — {delta.now}</p>
+            </section>
+          )}
           <StoryAnalysis brief={edition} summary={summary} newsItemId={item.news_item_id} publicationId={item.digest_run_id}
             related={item.related} primaryUrl={primaryUrl} sources={[...variants, ...(item.relatedLinks ?? [])]}
             actions={(
@@ -279,7 +292,7 @@ export function Story({
                 <Recommendations sources={sources} votes={item.votes} pending={pending} message={message} onVote={submitVote} />
               </>
             )}>
-            {summaryContent}
+            {delta?.now !== summary && summaryContent}
           </StoryAnalysis>
           {!current && !message && <p role="status">{l("Wczytuję…", "Loading…")}</p>}
           {current && !summary && !edition && <p>{l("Brak podsumowania.", "No summary available.")}</p>}

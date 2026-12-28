@@ -16,7 +16,7 @@ Daily News Digest groups articles about the same event, ranks the resulting stor
 
 | Screen | What you can do |
 | --- | --- |
-| **Today** | Fetch news on demand, follow the run's progress, and scan the top stories. Open the full analysis, jump to a topic, or check what to watch next. |
+| **Today** | Fetch news on demand or on a schedule, follow the run's progress, and scan the top stories. Open the full analysis, jump to a topic, or check what to watch next. |
 | **News** | Browse a ranked feed by topic, date range, or reading status. Mark stories as read, save them, or leave feedback. Open a story to see its source coverage and read the cached article text when available. |
 | **Notebook** | Save a quote or write a note linked to a story. When a watchlist item cites several sources, choose which one to attach to your note. Search notes, quotes, and topics, and filter by note type or research status. |
 | **Settings** | Set topic targets and keyword groups, manage RSS/Atom subscriptions, and discover feeds from a website, article, or direct feed URL. Choose how much control to give automated source selection. |
@@ -118,7 +118,21 @@ Vercel Cron calls `GET /api/digest-runs/advance` at **06:00 UTC** each day using
 
 Enable `pg_cron`, `pg_net`, and Vault in Supabase. Store the same `CRON_SECRET` in Vault, then run [the watchdog installer](infra/supabase/install-digest-watchdog.sql) with the `psql` variables `app_url` (deployed base URL without a trailing slash) and `cron_secret_name` (the secret's name in Vault). Verify the `digest-stage-watchdog-v2` job in Supabase Cron and check its HTTP response during an active run before enabling v2.
 
-The **Retry AI** action reuses the saved input and reruns the briefing and finalization stages. To roll back, set `DIGEST_PIPELINE_V2_ENABLED=false` for new runs and keep the v2 schema, worker, and watchdog available until existing v2 runs finish.
+The **Retry AI** action reuses the saved input and reruns the briefing and finalization stages. To roll back, disable scheduled editions first, then set `DIGEST_PIPELINE_V2_ENABLED=false` for new runs and keep the v2 schema, worker, and watchdog available until existing v2 runs finish.
+
+### Scheduled editions and iPhone alerts
+
+Apply both edition migrations and reinstall the watchdog above before enabling the shared schedule. Select an authorized operator explicitly. Remove the schedule before revoking that operator’s access. With v2 enabled, run the following against the target database.
+
+```bash
+psql "$DATABASE_URL" -v operator_id="$OPERATOR_UUID" -f infra/supabase/install-digest-schedule.sql
+```
+
+The scheduler starts v2 at 07:00 and 17:00 Europe/Warsaw, with a 30-minute window if busy. To stop scheduled runs, execute `select cron.unschedule('digest-editions-v2');` before rolling back v2. Manual runs remain available.
+
+For alerts, generate one key pair with `pnpm --dir apps/reader exec web-push generate-vapid-keys`. Set server variables `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (sensitive) and `VAPID_SUBJECT` (public HTTPS contact URL) and redeploy. Keep the keys stable. On iOS 16.4+ add the deployed reader to the Home Screen, launch from its icon, sign in and enable notifications in Settings. Disable them on that device before sharing it. Signing out alone does not revoke the device subscription.
+
+The watchdog dispatches notifications for saved AI briefings, including manual runs. Each device has one queue entry per run. Transient errors allow three attempts at three-minute intervals within two hours. Expired endpoints are removed. Check delivery on a locked iPhone, tap the notification to open the edition, then disable alerts and verify the next edition stays silent.
 
 ### Data retention
 

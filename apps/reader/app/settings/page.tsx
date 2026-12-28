@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { KeywordGroupManager } from "@/components/keyword-group-manager";
 import { LanguageToggle } from "@/components/language-toggle";
 import { Label } from "@/components/ui/label";
+import { EditionNotifications } from "@/components/edition-notifications";
+import { pushConfig } from "@/lib/edition-push";
 import { PageHeader } from "@/components/page-header";
 import { SourceEditorShell } from "@/components/source-editor-shell";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -803,6 +805,8 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         title={localize(locale, "Ustawienia", "Settings")}
         description={localize(locale, "Dostosuj digest, źródła i sposób czytania.", "Adjust your digest, sources, and reading experience.")}
       />
+
+      <EditionNotifications publicKey={pushConfig()?.publicKey} />
 
       {statusCopy ? (
         <Alert variant={isSuccessStatus(rawStatus) ? "default" : "destructive"}>

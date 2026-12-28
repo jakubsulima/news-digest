@@ -1268,6 +1268,11 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      edition_device: { Args: { p_owner: string; p_endpoint: string; p_action: string; p_keys: Json; p_locale: string }; Returns: boolean };
+      claim_edition_alerts: { Args: Record<never, never>; Returns: {
+        run_id: string; device_id: string; endpoint: string; keys: Json; locale: string; email: string; attempt: number
+      }[] };
+      finish_edition_alert: { Args: { p_run: string; p_device: string; p_expired: boolean }; Returns: undefined };
       reader_edition_v1: { Args: { p_date: string | null; p_run: string | null };
         Returns: { report_date: string; digest_run_id: string; published_at: string; revision: string }[] };
       reader_story_history_v1: { Args: { p_run: string; p_id: string }; Returns: Json };

@@ -444,7 +444,8 @@ export function StoryAnalysis({ brief, newsItemId, publicationId, summary, child
   ).filter((p, index, list) => list.findIndex(other => other.text.trim() === p.text.trim()) === index) ?? [];
   const watchlist = brief?.watchlist.filter(item => item.references.some(matches)) ?? [];
   const highlight = brief?.highlights.find(matches);
-  const impact = !paragraphs.length && highlight?.whyItMatters.trim();
+  const why = highlight?.whyItMatters.trim();
+  const impact = why && !/^Selected as\b/i.test(why) && !paragraphs.some(p => p.text.trim() === why) ? why : "";
   const hasAnalysis = paragraphs.length > 0 || !!impact || watchlist.length > 0;
   const showSummary = !!summary && summary.trim() !== impact && !paragraphs.some(p => p.text.trim() === summary.trim());
   const links = new Map<string, { url: string; name: string }>();
@@ -465,7 +466,7 @@ export function StoryAnalysis({ brief, newsItemId, publicationId, summary, child
     <>
       {hasAnalysis ? (
         <section className="mt-2 space-y-2 text-[0.9375rem] leading-6 md:text-base md:leading-7">
-          {impact && <p>{impact}</p>}
+          {impact && <p><strong>{l("Dlaczego to ważne?", "Why it matters")}</strong> {impact}</p>}
           {paragraphs.map((p, index) => <p key={index}>{p.text}</p>)}
           {watchlist.length > 0 && (
             <details className="group/expand">

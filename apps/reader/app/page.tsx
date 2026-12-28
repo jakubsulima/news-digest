@@ -28,16 +28,17 @@ async function signOut() {
   await supabase.auth.signOut();
 }
 
-export default async function HomePage({ searchParams }: { searchParams: Promise<{ day?: string }> }) {
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ day?: string; edition?: string }> }) {
   const user = await requireCurrentReader();
   const preview = process.env.READER_TODAY_PREVIEW_EMAILS?.split(",")
     .map((value) => value.trim().toLowerCase())
     .filter(Boolean);
   if (process.env.READER_TODAY === "off" || (preview?.length && !preview.includes(user.email?.toLowerCase() ?? "")))
     return legacyHome(user);
+  const version = z.uuid().safeParse((await searchParams).edition).data;
   const day = z.iso.date().safeParse((await searchParams).day).data;
   const settings = renderSettings(user.id);
-  const { edition, page: pageRead } = startToday(user.id, { date: day }, settings);
+  const { edition, page: pageRead } = startToday(user.id, { date: day, version }, settings);
   const [page, locale, digestRun, stream] = await Promise.all([
     pageRead,
     getReaderLocale(),

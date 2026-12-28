@@ -1,3 +1,4 @@
+import { deliverEditionAlerts } from "@/lib/edition-push";
 import {processCardJobs} from "@/lib/card-descriptions";
 import { after, NextResponse } from "next/server";
 
@@ -44,6 +45,7 @@ export async function GET(request: Request) {
   }
 
   after(async () => {
+    await deliverEditionAlerts().catch(() => console.warn("Edition delivery unavailable"));
     try {
       await advanceActiveRunUntilIdle(request.url);
     } catch (error) {
