@@ -37,7 +37,6 @@ export function MobileBottomNav() {
 
           return (
             <Link
-              prefetch={false}
               key={item.href}
               href={item.href === "/news" ? newsHref : item.href}
               onClick={active && item.href === "/" ? () => window.scrollTo(0, 0) : undefined}

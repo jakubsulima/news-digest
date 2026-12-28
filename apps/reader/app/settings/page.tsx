@@ -1,3 +1,5 @@
+import { RecentPage } from "@/components/recent-pages";
+import { Suspense } from "react";
 import { ChevronDown, LogOut, Plus, Rss, Save } from "lucide-react";
 import Link from "next/link";
 
@@ -731,24 +733,8 @@ function SourceEditor({
   );
 }
 
-export default async function SettingsPage({ searchParams }: SettingsPageProps) {
-  const user = await requireCurrentReader();
-  const locale = await getReaderLocale();
-  const rawSearchParams = await searchParams;
-  const activeSettingsTab = normalizeSettingsTabId(rawSearchParams?.settingsTab);
-  const activeSourceFeed = normalizeSettingsSourceFeed(rawSearchParams?.sourceFeed);
-  const activePreset = normalizeDigestPresetId(rawSearchParams?.preset);
-  const discoveryUrl = firstSearchValue(rawSearchParams?.discoveryUrl)?.slice(0, 2_000) || "";
-  const queryKeywordGroups: ActiveKeywordGroups = {
-    avoid: normalizeKeywordGroupIds("avoid", rawSearchParams?.avoidKeywordGroup),
-    prefer: normalizeKeywordGroupIds("prefer", rawSearchParams?.preferKeywordGroup),
-  };
-  const [savedSettings, sources, insights, sourceQuality, sourceSuggestions, autopilotGate, recommendationGate, discoveryResult] = await Promise.all([
-    renderSettings(user.id),
-    getReaderSources(),
-    getReaderFeedInsights(user.id),
-    getSourceQualityInsights(user.id),
-    getSourcePortfolioSuggestions().catch(() => []),
+async function loadAdvancedSettings(userId: string, settings: ReturnType<typeof renderSettings>) {
+  const [autopilotGate, recommendationGate, profile] = await Promise.all([
     getSourceAutopilotGate().catch(() => ({ automaticRunCount: 0, criteria: null, passed: false })),
     getRecommendationPolicyGate().catch(() => ({
       deterministicTieBreaks: false,
@@ -760,7 +746,80 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
       reasons: ["Recommendation decision migration or shadow evidence is not available"],
       top20Overlap: 0,
     })),
-    discoveryUrl
+    settings.then((config) => getFeedbackProfileForUser(userId, {
+      includeImplicit: config.implicitPersonalizationEnabled,
+    })),
+  ]);
+  return { autopilotGate, recommendationGate, learnedPreferences: summarizeFeedbackProfile(profile) };
+}
+
+async function ReadingStatistics({ userId, locale }: { userId: string; locale: ReaderLocale }) {
+  const insights = await getReaderFeedInsights(userId).catch(() => null);
+  if (!insights) {
+    return <p className="p-4">{localize(locale, "Nie udało się pobrać statystyk.", "Could not load statistics.")}</p>;
+  }
+  return (
+    <div className="grid gap-3 border-t px-4 py-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+        {[
+          ["Impressions", String(insights.impressions)],
+          ["Open rate", `${Math.round(insights.openRate * 100)}%`],
+          ["Save rate", `${Math.round(insights.saveRate * 100)}%`],
+          ["Feedback rate", `${Math.round(insights.feedbackRate * 100)}%`],
+          ["Unread after 24h", String(insights.unreadAfter24Hours)],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-lg border bg-background/60 p-3">
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
+          </div>
+        ))}
+      </div>
+      <details className="rounded-lg border bg-muted/20">
+        <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
+          {localize(locale, "Metryki techniczne", "Technical metrics")}
+        </summary>
+        <div className="grid grid-cols-2 gap-2 border-t p-3 text-xs">
+          <div>
+            <p className="text-muted-foreground">Legacy events</p>
+            <p className="mt-1 font-semibold tabular-nums">{insights.legacyEventCount}</p>
+          </div>
+          <div>
+            <p className="text-muted-foreground">Unattributed outcomes</p>
+            <p className="mt-1 font-semibold tabular-nums">{insights.unattributedOutcomeCount}</p>
+          </div>
+        </div>
+      </details>
+      {insights.ignoredTopics.length || insights.ignoredSources.length ? (
+        <div className="grid gap-2 text-sm sm:grid-cols-2">
+          <div><p className="font-medium">Often reduced topics</p><p className="text-muted-foreground">{insights.ignoredTopics.map((item) => `${item.label} (${item.value})`).join(", ") || "None yet"}</p></div>
+          <div><p className="font-medium">Often reduced sources</p><p className="text-muted-foreground">{insights.ignoredSources.map((item) => `${item.label} (${item.value})`).join(", ") || "None yet"}</p></div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export default async function SettingsPage({ searchParams }: SettingsPageProps) {
+  const user = await requireCurrentReader();
+  const rawSearchParams = await searchParams;
+  const activeSettingsTab = normalizeSettingsTabId(rawSearchParams?.settingsTab);
+  const activeSourceFeed = normalizeSettingsSourceFeed(rawSearchParams?.sourceFeed);
+  const activePreset = normalizeDigestPresetId(rawSearchParams?.preset);
+  const discoveryUrl = firstSearchValue(rawSearchParams?.discoveryUrl)?.slice(0, 2_000) || "";
+  const queryKeywordGroups: ActiveKeywordGroups = {
+    avoid: normalizeKeywordGroupIds("avoid", rawSearchParams?.avoidKeywordGroup),
+    prefer: normalizeKeywordGroupIds("prefer", rawSearchParams?.preferKeywordGroup),
+  };
+  const settingsRead = renderSettings(user.id);
+  const showSources = activeSettingsTab === "sources";
+  const [locale, savedSettings, sources, sourceQuality, sourceSuggestions, advanced, discoveryResult] = await Promise.all([
+    getReaderLocale(),
+    settingsRead,
+    showSources ? getReaderSources() : [],
+    showSources ? getSourceQualityInsights(user.id) : new Map<string, SourceQualityInsight>(),
+    showSources ? getSourcePortfolioSuggestions().catch(() => []) : [],
+    activeSettingsTab === "advanced" ? loadAdvancedSettings(user.id, settingsRead) : null,
+    showSources && discoveryUrl
       ? discoverReaderSource(discoveryUrl)
           .then((proposal) => ({ error: null, proposal }))
           .catch((error: unknown) => ({
@@ -769,11 +828,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
           }))
       : Promise.resolve({ error: null, proposal: null }),
   ]);
-  const learnedPreferences = summarizeFeedbackProfile(
-    await getFeedbackProfileForUser(user.id, {
-      includeImplicit: savedSettings.implicitPersonalizationEnabled,
-    }),
-  );
   const settings = applyDigestPreset(savedSettings, activePreset);
   const activeKeywordGroups: ActiveKeywordGroups = {
     avoid: allSearchValues(rawSearchParams?.avoidKeywordGroup).length
@@ -793,12 +847,13 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
   let sourceFieldIndex = 0;
 
   return (
-    <>
+    <RecentPage header={(
       <AppNavbar
         email={user.email || "Reader"}
         mobileContext={localize(locale, "Ustawienia", "Settings")}
         signOut={signOut}
       />
+    )}>
       <main className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-5 sm:px-6 sm:py-7">
       <PageHeader
         backHref={null}
@@ -898,43 +953,9 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               </div>
               <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform duration-300 group-open:rotate-180" aria-hidden="true" />
             </summary>
-            <div className="grid gap-3 border-t px-4 py-4">
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-                {[
-                  ["Impressions", String(insights.impressions)],
-                  ["Open rate", `${Math.round(insights.openRate * 100)}%`],
-                  ["Save rate", `${Math.round(insights.saveRate * 100)}%`],
-                  ["Feedback rate", `${Math.round(insights.feedbackRate * 100)}%`],
-                  ["Unread after 24h", String(insights.unreadAfter24Hours)],
-                ].map(([label, value]) => (
-                  <div key={label} className="rounded-lg border bg-background/60 p-3">
-                    <p className="text-xs text-muted-foreground">{label}</p>
-                    <p className="mt-1 text-xl font-semibold tabular-nums">{value}</p>
-                  </div>
-                ))}
-              </div>
-              <details className="rounded-lg border bg-muted/20">
-                <summary className="cursor-pointer list-none px-3 py-2 text-xs font-medium text-muted-foreground [&::-webkit-details-marker]:hidden">
-                  {localize(locale, "Metryki techniczne", "Technical metrics")}
-                </summary>
-                <div className="grid grid-cols-2 gap-2 border-t p-3 text-xs">
-                  <div>
-                    <p className="text-muted-foreground">Legacy events</p>
-                    <p className="mt-1 font-semibold tabular-nums">{insights.legacyEventCount}</p>
-                  </div>
-                  <div>
-                    <p className="text-muted-foreground">Unattributed outcomes</p>
-                    <p className="mt-1 font-semibold tabular-nums">{insights.unattributedOutcomeCount}</p>
-                  </div>
-                </div>
-              </details>
-              {insights.ignoredTopics.length || insights.ignoredSources.length ? (
-                <div className="grid gap-2 text-sm sm:grid-cols-2">
-                  <div><p className="font-medium">Often reduced topics</p><p className="text-muted-foreground">{insights.ignoredTopics.map((item) => `${item.label} (${item.value})`).join(", ") || "None yet"}</p></div>
-                  <div><p className="font-medium">Often reduced sources</p><p className="text-muted-foreground">{insights.ignoredSources.map((item) => `${item.label} (${item.value})`).join(", ") || "None yet"}</p></div>
-                </div>
-              ) : null}
-            </div>
+            <Suspense fallback={<p className="p-4" role="status">{localize(locale, "Ładowanie statystyk…", "Loading statistics…")}</p>}>
+              <ReadingStatistics userId={user.id} locale={locale} />
+            </Suspense>
           </details>
 
           <form
@@ -1032,7 +1053,7 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         </div>
       ) : null}
 
-      {activeSettingsTab === "advanced" ? (
+      {advanced ? (
         <form action={saveReaderDigestSettings} className="settings-panel grid gap-4">
           <input type="hidden" name="settingsTab" value="advanced" />
           <HiddenDigestGeneralFields activeKeywordGroups={activeKeywordGroups} settings={settings} />
@@ -1091,8 +1112,8 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             <CardHeader className={SECTION_HEADER_CLASS}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle>Source Portfolio</CardTitle>
-                <Badge variant={autopilotGate.passed ? "secondary" : "outline"}>
-                  {autopilotGate.passed ? "10-run gate passed" : `${autopilotGate.automaticRunCount}/10 automatic runs`}
+                <Badge variant={advanced.autopilotGate.passed ? "secondary" : "outline"}>
+                  {advanced.autopilotGate.passed ? "10-run gate passed" : `${advanced.autopilotGate.automaticRunCount}/10 automatic runs`}
                 </Badge>
               </div>
               <CardDescription>Keep source selection manual, inspect shadow suggestions, or opt into guarded automatic selection.</CardDescription>
@@ -1132,8 +1153,8 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
             <CardHeader className={SECTION_HEADER_CLASS}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle>Recommendation Policy</CardTitle>
-                <Badge variant={recommendationGate.passed ? "secondary" : "outline"}>
-                  {recommendationGate.passed ? "v2 activation gate passed" : `${recommendationGate.pairedRunCount}/10 paired runs`}
+                <Badge variant={advanced.recommendationGate.passed ? "secondary" : "outline"}>
+                  {advanced.recommendationGate.passed ? "v2 activation gate passed" : `${advanced.recommendationGate.pairedRunCount}/10 paired runs`}
                 </Badge>
               </div>
               <CardDescription>Run v2 beside v1, activate it after the evidence gate, or force the emergency v1 rollback.</CardDescription>
@@ -1148,15 +1169,15 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
                   defaultValue={settings.recommendationPolicyMode}
                 >
                   <option value="shadow">v1 production + v2 shadow</option>
-                  <option value="v2" disabled={!recommendationGate.passed}>v2 production</option>
+                  <option value="v2" disabled={!advanced.recommendationGate.passed}>v2 production</option>
                   <option value="v1">Emergency v1 rollback</option>
                 </select>
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Top-20 overlap {(recommendationGate.top20Overlap * 100).toFixed(0)}% · explanation coverage {(recommendationGate.explanationCoverage * 100).toFixed(0)}% · eligibility violations {recommendationGate.eligibilityViolationCount}. Personalization remains capped at +/−6 in digest selection and +/−9 in Reader ranking.
+                Top-20 overlap {(advanced.recommendationGate.top20Overlap * 100).toFixed(0)}% · explanation coverage {(advanced.recommendationGate.explanationCoverage * 100).toFixed(0)}% · eligibility violations {advanced.recommendationGate.eligibilityViolationCount}. Personalization remains capped at +/−6 in digest selection and +/−9 in Reader ranking.
               </p>
-              {!recommendationGate.passed && recommendationGate.reasons.length ? (
-                <p className="text-xs leading-relaxed text-muted-foreground">Waiting for: {recommendationGate.reasons.join("; ")}.</p>
+              {!advanced.recommendationGate.passed && advanced.recommendationGate.reasons.length ? (
+                <p className="text-xs leading-relaxed text-muted-foreground">Waiting for: {advanced.recommendationGate.reasons.join("; ")}.</p>
               ) : null}
             </CardContent>
           </Card>
@@ -1188,15 +1209,15 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
               <div className="grid gap-3 rounded-lg border bg-muted/20 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-medium">Current evidence</p>
-                  <Badge variant="outline">{learnedPreferences.evidenceCount} signals</Badge>
+                  <Badge variant="outline">{advanced.learnedPreferences.evidenceCount} signals</Badge>
                 </div>
                 <div className="grid gap-2 text-xs sm:grid-cols-3">
-                  <div><p className="font-medium">Topics</p><p className="mt-1 text-muted-foreground">{learnedPreferences.feeds.map((item) => `${item.label} ${item.score > 0 ? "+" : ""}${item.score.toFixed(1)}`).join(", ") || "Not enough feedback yet"}</p></div>
-                  <div><p className="font-medium">Sources</p><p className="mt-1 text-muted-foreground">{learnedPreferences.sources.map((item) => `${item.label} ${item.score > 0 ? "+" : ""}${item.score.toFixed(1)}`).join(", ") || "Not enough feedback yet"}</p></div>
-                  <div><p className="font-medium">Keywords</p><p className="mt-1 text-muted-foreground">{learnedPreferences.keywords.map((item) => `${item.label} ${item.score > 0 ? "+" : ""}${item.score.toFixed(1)}`).join(", ") || "Not enough feedback yet"}</p></div>
+                  <div><p className="font-medium">Topics</p><p className="mt-1 text-muted-foreground">{advanced.learnedPreferences.feeds.map((item) => `${item.label} ${item.score > 0 ? "+" : ""}${item.score.toFixed(1)}`).join(", ") || "Not enough feedback yet"}</p></div>
+                  <div><p className="font-medium">Sources</p><p className="mt-1 text-muted-foreground">{advanced.learnedPreferences.sources.map((item) => `${item.label} ${item.score > 0 ? "+" : ""}${item.score.toFixed(1)}`).join(", ") || "Not enough feedback yet"}</p></div>
+                  <div><p className="font-medium">Keywords</p><p className="mt-1 text-muted-foreground">{advanced.learnedPreferences.keywords.map((item) => `${item.label} ${item.score > 0 ? "+" : ""}${item.score.toFixed(1)}`).join(", ") || "Not enough feedback yet"}</p></div>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground">
-                  <span>{learnedPreferences.explicitEvidenceCount} explicit · {learnedPreferences.implicitEvidenceCount} behavioral</span>
+                  <span>{advanced.learnedPreferences.explicitEvidenceCount} explicit · {advanced.learnedPreferences.implicitEvidenceCount} behavioral</span>
                   <Button type="submit" variant="outline" size="sm" formAction={resetPersonalization} formNoValidate>
                     Reset learned data
                   </Button>
@@ -1441,6 +1462,6 @@ export default async function SettingsPage({ searchParams }: SettingsPageProps) 
         </Card>
       ) : null}
     </main>
-    </>
+    </RecentPage>
   );
 }

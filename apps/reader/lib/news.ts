@@ -345,26 +345,41 @@ export async function getReaderNewsItems(
   const stateBatches = supabaseInFilterBatches([...idsToRank]);
   const batches = saved ? stateBatches : latest ? [null, ...stateBatches] : [null];
   const seen = new Set<string>();
-  for (const ids of batches) {
-    for (let start = 0; ; start += 500) {
-      let query = db.from("news_items").select(RANKING_COLUMNS);
-      if (ids) query = query.in("id", ids);
-      if (!ids && edition?.data)
-        query = edition.data.run
-          ? query.contains("raw_payload", { digestRunId: edition.data.run })
-          : query.eq("digest_date", edition.data.digest_date);
-      const { data, error } = await query
-        .order("last_selected_at", { ascending: false, nullsFirst: false })
-        .order("digest_date", { ascending: false })
-        .order("id")
-        .range(start, start + 499);
-      if (error) throw error;
-      for (const row of data) {
-        if (seen.has(row.id)) continue;
-        seen.add(row.id);
-        items.push(rankingCandidate(row, states.get(row.id)));
+  async function readBatch(ids: string[] | null, start: number) {
+    let query = db.from("news_items").select(RANKING_COLUMNS);
+    if (ids) query = query.in("id", ids);
+    if (!ids && edition?.data)
+      query = edition.data.run
+        ? query.contains("raw_payload", { digestRunId: edition.data.run })
+        : query.eq("digest_date", edition.data.digest_date);
+    const { data, error } = await query
+      .order("last_selected_at", { ascending: false, nullsFirst: false })
+      .order("digest_date", { ascending: false })
+      .order("id")
+      .range(start, start + 499);
+    if (error) throw error;
+    return data;
+  }
+
+  function append(rows: RankingRow[]) {
+    for (const row of rows) {
+      if (seen.has(row.id)) continue;
+      seen.add(row.id);
+      items.push(rankingCandidate(row, states.get(row.id)));
+    }
+  }
+
+  // Limit concurrent reads and keep edition rows first when a saved item overlaps.
+  for (let i = 0; i < batches.length; i += 2) {
+    const pair = batches.slice(i, i + 2);
+    const pages = await Promise.all(pair.map((ids) => readBatch(ids, 0)));
+    for (const [index, ids] of pair.entries()) {
+      let rows = pages[index];
+      append(rows);
+      for (let start = 500; rows.length === 500; start += 500) {
+        rows = await readBatch(ids, start);
+        append(rows);
       }
-      if (data.length < 500) break;
     }
   }
   return items;

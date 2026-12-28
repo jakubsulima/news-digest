@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, use, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Bookmark, Check, ChevronDown, ExternalLink, SlidersHorizontal } from "lucide-react";
 import { StoryAnalysis, TodayBrief } from "./digest-brief";
@@ -775,11 +776,11 @@ export function Today({ initial, today, panel, stream }: { stream?: StreamedBrie
       )}
       <footer className="mt-6 flex flex-wrap justify-between gap-2 text-sm underline [overflow-wrap:anywhere]">
         {page.previous && (
-          <a href={"/?day=" + page.previous}>
+          <Link href={"/?day=" + page.previous}>
             {l("Poprzedni dzień", "Previous day")} · {page.previous}
-          </a>
+          </Link>
         )}
-        {page.date !== today && <a href="/">{l("Dzisiaj", "Today")}</a>}
+        {page.date !== today && <Link href="/">{l("Dzisiaj", "Today")}</Link>}
       </footer>
     </>
   );
