@@ -286,3 +286,19 @@ it("uses the frozen language for both prompt parts and repairs", async () => {
     expect(body.input).toContain("test-error");
   }
 });
+
+it("accepts the December emissions figures only in the section citing them", async () => {
+  const frozen = structuredClone(input);
+  frozen.articles[11].sourceMaterials[0].text = "An extra 116m tonnes of pollution. Existing datacentres emit 17m tonnes. Emissions could reach 130m tonnes.";
+  const response = rawBrief(20);
+  response.sections[11].text += " Emisje wynoszą 17 mln ton i mogą sięgnąć 130 mln ton. Wzrost to 116 mln ton.";
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(response) }] }],
+  }) }));
+  const generate = () => generateDigestBriefWithLuna({ input: frozen, timeoutMs: 5000 });
+  expect((await generate()).status).toBe("generated");
+  response.sections[3].text = response.sections[11].text;
+  expect((await generate()).validationReport?.hardErrors).toContainEqual(
+    expect.stringContaining("Section 3 contains numbers absent from its cited sources: 17000000, 130000000, 116000000."),
+  );
+});

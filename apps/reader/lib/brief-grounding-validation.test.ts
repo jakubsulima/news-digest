@@ -318,3 +318,22 @@ it("does not let an equal coefficient conceal a thousand-fold magnitude error", 
   expect(unsupportedNumericClaims(brief("Przychód to 8,2 mln dolarów."), article)).toEqual([]);
   expect(unsupportedNumericClaims(brief("Przychód to 8,2 mld dolarów."), article)).toEqual([expect.stringContaining("8200000000")]);
 });
+
+it.each([
+  ["Saved $500k in LLM costs", "500 tys. dolarów", "500 dolarów"],
+  ["A $300K prize", "300 tys. dolarów", "300 mln dolarów"],
+  ["100m internal transcripts", "100 mln transkrypcji", "100 transkrypcji"],
+  ["Capacity of 1.5 bcm a year", "1,5 mld m³ rocznie", "1,5 mln m³ rocznie"],
+  ["An extra 116m tonnes", "116 mln ton", "117 mln ton"],
+])("checks the full magnitude of %s", (source, supported, unsupported) => {
+  const article = structuredClone(input);
+  article.articles[0].sourceMaterials[0].text = source;
+  expect(unsupportedNumericClaims(brief(supported), article)).toEqual([]);
+  expect(unsupportedNumericClaims(brief(unsupported), article)).toHaveLength(1);
+});
+
+it.each(["Y2K", "2K display", "2m wide", "2 m tonnes", "2km pipeline"])("does not infer thousands or millions from %s", source => {
+  const article = structuredClone(input);
+  article.articles[0].sourceMaterials[0].text = source;
+  expect(unsupportedNumericClaims(brief("2 tys. i 2 mln"), article)).toEqual([expect.stringContaining("2000, 2000000.")]);
+});

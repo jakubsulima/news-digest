@@ -62,10 +62,13 @@ function numericValues(text: string, source = false) {
   const normalized = withoutTimes
     .replace(/(?<![\d.,])\b\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)/gu, (value) => value.replace(/\s/gu, ""))
     .replace(/\b(\d{1,3})\.\s+(\d{1,3})\b/gu, "$1.$2")
-    // Financial sources abbreviate millions as $1.4m. Require a currency
-    // symbol so a measurement such as 1.4m cannot authorize 1.4 million.
+    // Keep ambiguous suffixes tied to their context: 1.4m wide and Y2K
+    // are not scaled counts. Expand before comparison on both sides.
+    .replace(/([$£€])\s*(\d+(?:[.,]\d+)?)\s*k\b/giu, "$1$2 thousand")
     .replace(/([$£€])\s*(\d+(?:[.,]\d+)?)\s*m\b/giu, "$1$2 million")
     .replace(/([$£€])\s*(\d+(?:[.,]\d+)?)\s*tn\b/giu, "$1$2 trillion")
+    .replace(/\b(\d+(?:[.,]\d+)?)m(?=\s+(?:tonnes|(?:internal\s+)?transcripts)\b)/giu, "$1 million")
+    .replace(/\b(\d+(?:[.,]\d+)?)\s*bcm\b/giu, "$1 billion cubic metres")
     // B is ambiguous (bytes, part numbers). Expand it only when the adjacent
     // wording explicitly describes a model or its parameter count.
     .replace(/\b(\d+(?:[.,]\d+)?)B\b/gu, (match, coefficient: string, offset: number, fullText: string) => {

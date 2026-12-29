@@ -46,3 +46,7 @@ The November 14 briefing exhausted three generations with `time:20:16` and `1` g
 Section titles now pass the same numeric and model-price checks as paragraph text, using only the stories cited by that section. A watchlist item must cite at least one selected story; an empty watchlist remains valid. This closes paths that previously allowed unsupported statements to reach the reader even when paragraph validation succeeded.
 
 English number normalization accepts hyphenated ages and monetary phrases such as `twenty-one-year-old` and `twenty-one-million`, without authorizing their individual number fragments or dropping their magnitude. Continuation requests clear their deadline timer in `finally`, including network and configuration failures, while retaining the five-second abort deadline. Regression tests cover rejection before each fix and the complete provider-response validation path for section titles.
+
+## Contextual quantities (2026-12-29)
+
+December briefings rejected supported figures such as `116m tonnes`, `100m internal transcripts`, `$500k` and `1.5 bcm`. Numeric validation expands these to millions, thousands or billions before comparison, only in the recognized contexts. Bare measurements and identifiers such as `1.4m wide` and `Y2K` do not authorize scaled quantities. Each section still requires evidence from its own cited story.
