@@ -50,3 +50,11 @@ English number normalization accepts hyphenated ages and monetary phrases such a
 ## Contextual quantities (2026-12-29)
 
 December briefings rejected supported figures such as `116m tonnes`, `100m internal transcripts`, `$500k` and `1.5 bcm`. Numeric validation expands these to millions, thousands or billions before comparison, only in the recognized contexts. Bare measurements and identifiers such as `1.4m wide` and `Y2K` do not authorize scaled quantities. Each section still requires evidence from its own cited story.
+
+## Partial Luna retries (2026-12-29)
+
+Luna prompt v5 requires one named field per frozen story. The server assigns indexes in input order. The prompt, numeric checks and model-price checks use the same source selection, preferring readable text over feed excerpts.
+
+After a failed validation, the existing lease-protected validation report and its private history retain individually accepted sections, the lead with its references, highlights, watchlist and coverage note. A subsequent worker rechecks these parts, requests only missing fields and ignores attempted overwrites. Section-only repairs receive only their corresponding sources. Shared fields can require all sources. A transport failure preserves earlier accepted parts. Without reusable content the worker requests a complete brief.
+
+Only a complete, revalidated brief can become a publication candidate. The three-attempt limit, fallback and one provider call per worker remain unchanged.

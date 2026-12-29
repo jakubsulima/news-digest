@@ -1,4 +1,4 @@
-import type { BriefInputV2 } from "./digest-brief-job";
+import { briefEvidence, type BriefInputV2 } from "./digest-brief-job";
 import type { NvidiaDigestBrief } from "./ai-summary";
 
 const modelPattern = /(?:Claude\s+)?(?:Opus|Haiku|Sonnet|Fable)\s+\d+(?:\.\d+)?|(?:GPT|Grok)[-\s]?\d+(?:\.\d+)?(?:\s+(?:Luna|Sol|Terra|Astra|Nano))?/giu;
@@ -30,7 +30,7 @@ function priceClaims(text: string) {
 export function unsupportedModelPriceClaims(brief: NvidiaDigestBrief, input: BriefInputV2) {
   const errors: string[] = [];
   const check = (text: string, articleIndexes: number[], label: string) => {
-    const materials = [...new Set(articleIndexes)].flatMap((index) => input.articles[index]?.sourceMaterials || []);
+    const materials = [...new Set(articleIndexes)].flatMap((index) => input.articles[index] ? briefEvidence(input.articles[index]).sourceMaterials : []);
     const sourcePairs = materials.flatMap((material) => pricePairs(material.text));
     const sourceClaims = materials.flatMap((material) => priceClaims(material.text));
     for (const claim of priceClaims(text)) {

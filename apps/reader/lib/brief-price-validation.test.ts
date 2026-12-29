@@ -46,3 +46,13 @@ it("rejects a price pair absent from the excerpt and accepts an explicit input/o
   expect(unsupportedModelPriceClaims(brief("Claude Opus 5.5 kosztuje 4 USD/20 USD."), withoutHaiku)).toEqual([]);
   expect(unsupportedModelPriceClaims(brief("Claude Opus 5.5 kosztuje 4 USD za milion tokenów wejściowych i 20 USD za milion tokenów wyjściowych."), withoutHaiku)).toEqual([]);
 });
+
+it("ignores conflicting feed prices when the model receives readable evidence", () => {
+  const article = structuredClone(input);
+  const materials = article.articles[0].sourceMaterials;
+  materials.push({ ...materials[0], contentMode: "feed_only", text: "Opus 5.5 costs $1/$5." });
+  const claim = brief("Claude Opus 5.5 kosztuje 1 USD/5 USD.");
+  expect(unsupportedModelPriceClaims(claim, article)).toHaveLength(1);
+  materials.shift();
+  expect(unsupportedModelPriceClaims(claim, article)).toEqual([]);
+});

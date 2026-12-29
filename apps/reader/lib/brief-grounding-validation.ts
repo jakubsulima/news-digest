@@ -1,5 +1,5 @@
 import type { NvidiaDigestBrief } from "./ai-summary";
-import type { BriefInputV2 } from "./digest-brief-job";
+import { briefEvidence, type BriefInputV2 } from "./digest-brief-job";
 import { unsupportedModelPriceClaims } from "./brief-price-validation";
 
 function normalizeEnglishNumberWords(text: string) {
@@ -114,7 +114,7 @@ export function unsupportedNumericClaims(brief: NvidiaDigestBrief, input: BriefI
     // Match only cited publishers, including the name without its English
     // edition label. Strip the whole name on both sides rather than allowing
     // its digits as unrelated counts in the briefing.
-    const publishers = [...new Set(articles.flatMap(article => [article.source, ...article.sourceMaterials.map(material => material.source)])
+    const publishers = [...new Set(articles.flatMap(article => [article.source, ...briefEvidence(article).sourceMaterials.map(material => material.source)])
       .flatMap(name => [name.trim(), name.trim().replace(/\s+English$/iu, "")])
       .filter(name => /\d/u.test(name)))].sort((a, b) => b.length - a.length);
     const publisherPattern = publishers.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${publishers
@@ -122,9 +122,8 @@ export function unsupportedNumericClaims(brief: NvidiaDigestBrief, input: BriefI
       .join("|")})(?![\\p{L}\\p{N}])`, "giu") : null;
     const withoutPublishers = (value: string) => publisherPattern ? value.replace(publisherPattern, " ") : value;
     const sourceTexts = articles.flatMap((article) => {
-      const readable = article.sourceMaterials.filter((material) => material.contentMode === "readable");
-      const materials = readable.length ? readable : article.sourceMaterials;
-      const storyContext = [article.title, ...(readable.length ? [] : [article.summary])].join("\n");
+      const { sourceMaterials: materials, summary } = briefEvidence(article);
+      const storyContext = [article.title, summary].filter(Boolean).join("\n");
       return materials.length ? materials.map((material) => `${storyContext}\n${material.title}\n${material.text}`) : [storyContext];
     });
     const sourceValues = new Set(sourceTexts.flatMap(text => [...numericValues(withoutPublishers(text), true)]));
