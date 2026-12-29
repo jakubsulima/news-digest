@@ -60,7 +60,7 @@ it("keeps complete coverage even when too few sections meet the editorial target
 it("uses Responses structured output, preserves source text and records token usage", async () => {
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
     status: "completed", usage: { input_tokens: 10_000, output_tokens: 4_000, output_tokens_details: { reasoning_tokens: 500 } },
-    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(rawBrief(20)) }] }],
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(rawBrief(20))) }] }],
   }) });
   vi.stubGlobal("fetch", fetchMock);
   const result = await generateDigestBriefWithLuna({ input, timeoutMs: 5_000 });
@@ -77,7 +77,7 @@ it("uses Responses structured output, preserves source text and records token us
 it("uses the frozen model and avoids Luna cost estimates for another model", async () => {
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
     status: "completed", usage: { input_tokens: 10_000, output_tokens: 4_000 },
-    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(rawBrief(20)) }] }],
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(rawBrief(20))) }] }],
   }) });
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("DIGEST_BRIEF_OPENAI_MODEL", "gpt-6-luna");
@@ -92,7 +92,7 @@ it("rejects a generated section that assigns Haiku's price to Opus", async () =>
   const response = rawBrief(20);
   response.sections[0].text += " Claude Opus 5.5 kosztuje 1 USD/5 USD za milion tokenów.";
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({
-    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(response) }] }],
+    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(response)) }] }],
   }) }));
   const result = await generateDigestBriefWithLuna({ input: pricedInput, timeoutMs: 5_000 });
   expect(result.status).toBe("retryable_failure");
@@ -103,7 +103,7 @@ it("rejects an unsupported quantity before saving the candidate", async () => {
   const response = rawBrief(20);
   response.sections[0].text += " Acme podpisała 13 nowych umów.";
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({
-    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(response) }] }],
+    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(response)) }] }],
   }) }));
   const result = await generateDigestBriefWithLuna({ input, timeoutMs: 5_000 });
   expect(result.status).toBe("retryable_failure");
@@ -118,7 +118,7 @@ it("accepts complete production-style output with translated hyphenated amounts 
   response.sections[5].text = "Wstrzymano umowę zbrojeniową wartą 14 mld dolarów. Umowa pozostaje w trakcie przeglądu.";
   response.sections[6].text = "Model o 70 mld parametrów ładuje się w 37 sekund, a model o 8 mld w 15 sekund.";
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({
-    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(response) }] }],
+    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(response)) }] }],
   }) }));
   const result = await generateDigestBriefWithLuna({ input: productionInput, timeoutMs: 5000 });
   expect(result.status).toBe("generated");
@@ -145,7 +145,7 @@ it("accepts production publisher attribution, clock notation and shared ranges b
   response.summaryArticleIndexes = [18];
   response.highlights = [{ articleIndex: 18, whatHappened: response.summary, whyItMatters: "France 24 opisuje zmianę kierownictwa Nvidii." }];
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
-    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(response) }] }],
+    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(response)) }] }],
   }) });
   vi.stubGlobal("fetch", fetchMock);
   const result = await generateDigestBriefWithLuna({ input: productionInput, timeoutMs: 5_000 });
@@ -213,7 +213,7 @@ it("rejects an unsupported number appearing only in the generated section title"
   const response = rawBrief(20);
   response.sections[0].title = "Acme podpisała 999 nowych umów";
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({
-    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(response) }] }],
+    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(response)) }] }],
   }) }));
   const result = await generateDigestBriefWithLuna({ input, timeoutMs: 5000 });
   expect(result.status).toBe("retryable_failure");
@@ -255,7 +255,7 @@ it("respects the provider's retry interval on rate limiting", async () => {
 
 it("increases the output budget only after confirmed truncation and still validates the whole response", async () => {
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
-    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(rawBrief(20)) }] }],
+    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(rawBrief(20))) }] }],
   }) });
   vi.stubGlobal("fetch", fetchMock);
   const result = await generateDigestBriefWithLuna({ input, timeoutMs: 5000, attempt: 2, previousErrorCode: "openai_output_limit" });
@@ -270,7 +270,7 @@ it("increases the output budget only after confirmed truncation and still valida
 it("never publishes filtered output or a partial response even when its JSON is valid", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({
     status: "incomplete", incomplete_details: { reason: "content_filter" },
-    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(rawBrief(20)) }] }],
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(rawBrief(20))) }] }],
   }) }));
   expect(await generateDigestBriefWithLuna({ input, timeoutMs: 5000 })).toMatchObject({ status: "terminal_failure", errorCode: "openai_content_filter" });
 });
@@ -285,4 +285,71 @@ it("uses the frozen language for both prompt parts and repairs", async () => {
     expect(body.input).toContain(locale === "en" ? "Prepare a full briefing" : "Przygotuj pełny briefing");
     expect(body.input).toContain("test-error");
   }
+});
+
+it("accepts the December emissions figures only in the section citing them", async () => {
+  const frozen = structuredClone(input);
+  frozen.articles[11].sourceMaterials[0].text = "An extra 116m tonnes of pollution. Existing datacentres emit 17m tonnes. Emissions could reach 130m tonnes.";
+  const response = rawBrief(20);
+  response.sections[11].text += " Emisje wynoszą 17 mln ton i mogą sięgnąć 130 mln ton. Wzrost to 116 mln ton.";
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(response)) }] }],
+  }) }));
+  const generate = () => generateDigestBriefWithLuna({ input: frozen, timeoutMs: 5000 });
+  expect((await generate()).status).toBe("generated");
+  response.sections[3].text = response.sections[11].text;
+  expect((await generate()).validationReport?.hardErrors).toContainEqual(
+    expect.stringContaining("Section 3 contains numbers absent from its cited sources: 17000000, 130000000, 116000000."),
+  );
+});
+
+function wireBrief(response: ReturnType<typeof rawBrief>) {
+  const { sections, ...rest } = response;
+  return { ...rest, ...Object.fromEntries(sections.map(({ articleIndex, ...section }) => [`section_${articleIndex}`, section])) };
+}
+
+it("binds sections to frozen sources and repairs only missing or ungrounded stories across workers", async () => {
+  const frozen = structuredClone(input);
+  frozen.articles[15].sourceMaterials[0].text += " Shipment of 512 Dell servers.";
+  const response = rawBrief(20);
+  response.sections[3].text += " Wysłano 512 serwerów.";
+  response.sections.pop();
+  let output: unknown = wireBrief(response);
+  const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(output) }] }],
+  }) });
+  vi.stubGlobal("fetch", request);
+  const generate = (checkpoint?: unknown) => generateDigestBriefWithLuna({ input: frozen, timeoutMs: 5000, checkpoint });
+  const first = await generate();
+  expect(first.status).toBe("retryable_failure");
+  const body = (n: number) => JSON.parse(request.mock.calls[n][1].body);
+  expect(body(0).text.format.schema.required).toContain("section_19");
+  expect(JSON.stringify(first.checkpoint)).not.toContain("512");
+  const { articleIndex: _, ...fixed } = rawBrief(20).sections[3];
+  output = { section_3: fixed, section_19: { ...fixed, title: "Błąd 999" }, section_0: { ...fixed, title: "Nadpisany" } };
+  const second = await generate(first.checkpoint);
+  expect(body(1).text.format.schema.required).toEqual(["section_3", "section_19"]);
+  expect(body(1).input).not.toContain("Shipment of 512");
+  expect(second.status).toBe("retryable_failure");
+  output = { section_19: fixed };
+  const last = await generate(second.checkpoint);
+  expect(body(2).text.format.schema.required).toEqual(["section_19"]);
+  expect(body(2).input).not.toContain("Title 3");
+  expect(last.status).toBe("generated");
+  expect(last.brief.sections[0].title).toBe("Inwestycja Acme");
+  expect(last.brief.sections.map(section => section.paragraphs[0].articleIndexes[0])).toEqual(input.articles.map(a => a.index));
+});
+
+it("repairs an unsupported lead without rewriting the articles", async () => {
+  const response = rawBrief(20);
+  const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({
+    status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(wireBrief(response)) }] }],
+  }) });
+  vi.stubGlobal("fetch", request);
+  response.summary += " Sprzedano 777 sztuk.";
+  const first = await generateDigestBriefWithLuna({ input, timeoutMs: 5000 });
+  response.summary = sentence;
+  const last = await generateDigestBriefWithLuna({ input, timeoutMs: 5000, checkpoint: first.checkpoint });
+  expect(JSON.parse(request.mock.calls[1][1].body).text.format.schema.required).toEqual(["summary", "summaryArticleIndexes"]);
+  expect(last.status).toBe("generated");
 });

@@ -1,5 +1,5 @@
 import type { NvidiaDigestBrief } from "./ai-summary";
-import type { BriefInputV2 } from "./digest-brief-job";
+import { briefEvidence, type BriefInputV2 } from "./digest-brief-job";
 import { unsupportedModelPriceClaims } from "./brief-price-validation";
 
 function normalizeEnglishNumberWords(text: string) {
@@ -62,10 +62,13 @@ function numericValues(text: string, source = false) {
   const normalized = withoutTimes
     .replace(/(?<![\d.,])\b\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)/gu, (value) => value.replace(/\s/gu, ""))
     .replace(/\b(\d{1,3})\.\s+(\d{1,3})\b/gu, "$1.$2")
-    // Financial sources abbreviate millions as $1.4m. Require a currency
-    // symbol so a measurement such as 1.4m cannot authorize 1.4 million.
+    // Keep ambiguous suffixes tied to their context: 1.4m wide and Y2K
+    // are not scaled counts. Expand before comparison on both sides.
+    .replace(/([$£€])\s*(\d+(?:[.,]\d+)?)\s*k\b/giu, "$1$2 thousand")
     .replace(/([$£€])\s*(\d+(?:[.,]\d+)?)\s*m\b/giu, "$1$2 million")
     .replace(/([$£€])\s*(\d+(?:[.,]\d+)?)\s*tn\b/giu, "$1$2 trillion")
+    .replace(/\b(\d+(?:[.,]\d+)?)m(?=\s+(?:tonnes|(?:internal\s+)?transcripts)\b)/giu, "$1 million")
+    .replace(/\b(\d+(?:[.,]\d+)?)\s*bcm\b/giu, "$1 billion cubic metres")
     // B is ambiguous (bytes, part numbers). Expand it only when the adjacent
     // wording explicitly describes a model or its parameter count.
     .replace(/\b(\d+(?:[.,]\d+)?)B\b/gu, (match, coefficient: string, offset: number, fullText: string) => {
@@ -111,7 +114,7 @@ export function unsupportedNumericClaims(brief: NvidiaDigestBrief, input: BriefI
     // Match only cited publishers, including the name without its English
     // edition label. Strip the whole name on both sides rather than allowing
     // its digits as unrelated counts in the briefing.
-    const publishers = [...new Set(articles.flatMap(article => [article.source, ...article.sourceMaterials.map(material => material.source)])
+    const publishers = [...new Set(articles.flatMap(article => [article.source, ...briefEvidence(article).sourceMaterials.map(material => material.source)])
       .flatMap(name => [name.trim(), name.trim().replace(/\s+English$/iu, "")])
       .filter(name => /\d/u.test(name)))].sort((a, b) => b.length - a.length);
     const publisherPattern = publishers.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${publishers
@@ -119,9 +122,8 @@ export function unsupportedNumericClaims(brief: NvidiaDigestBrief, input: BriefI
       .join("|")})(?![\\p{L}\\p{N}])`, "giu") : null;
     const withoutPublishers = (value: string) => publisherPattern ? value.replace(publisherPattern, " ") : value;
     const sourceTexts = articles.flatMap((article) => {
-      const readable = article.sourceMaterials.filter((material) => material.contentMode === "readable");
-      const materials = readable.length ? readable : article.sourceMaterials;
-      const storyContext = [article.title, ...(readable.length ? [] : [article.summary])].join("\n");
+      const { sourceMaterials: materials, summary } = briefEvidence(article);
+      const storyContext = [article.title, summary].filter(Boolean).join("\n");
       return materials.length ? materials.map((material) => `${storyContext}\n${material.title}\n${material.text}`) : [storyContext];
     });
     const sourceValues = new Set(sourceTexts.flatMap(text => [...numericValues(withoutPublishers(text), true)]));

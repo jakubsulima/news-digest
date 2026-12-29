@@ -7,7 +7,7 @@ import type { DigestBriefSupport } from "./digest-brief";
 import type { DigestBriefArticle, NvidiaDigestBrief } from "./ai-summary";
 
 export const DIGEST_BRIEF_PROMPT_VERSION = "digest-brief-v5";
-export const LUNA_BRIEF_PROMPT_VERSION = "digest-brief-luna-v4";
+export const LUNA_BRIEF_PROMPT_VERSION = "digest-brief-luna-v5";
 const DEFAULT_DIGEST_BRIEF_OPENAI_MODEL = "gpt-6-luna";
 export const MAX_BRIEF_ARTICLES = 10;
 export const MAX_LUNA_BRIEF_ARTICLES = 20;
@@ -49,6 +49,14 @@ export type BriefInputV2 = Omit<BriefInputV1, "articles" | "promptVersion" | "ve
 };
 
 export type BriefInput = BriefInputV1 | BriefInputV2;
+
+export function briefEvidence(article: BriefInputV2["articles"][number]) {
+  const readable = article.sourceMaterials.filter(material => material.contentMode === "readable");
+  return {
+    summary: readable.length ? undefined : article.summary,
+    sourceMaterials: readable.length ? readable : article.sourceMaterials,
+  };
+}
 
 function evidenceRecord(value: Json) {
   return value && typeof value === "object" && !Array.isArray(value)

@@ -46,3 +46,15 @@ The November 14 briefing exhausted three generations with `time:20:16` and `1` g
 Section titles now pass the same numeric and model-price checks as paragraph text, using only the stories cited by that section. A watchlist item must cite at least one selected story; an empty watchlist remains valid. This closes paths that previously allowed unsupported statements to reach the reader even when paragraph validation succeeded.
 
 English number normalization accepts hyphenated ages and monetary phrases such as `twenty-one-year-old` and `twenty-one-million`, without authorizing their individual number fragments or dropping their magnitude. Continuation requests clear their deadline timer in `finally`, including network and configuration failures, while retaining the five-second abort deadline. Regression tests cover rejection before each fix and the complete provider-response validation path for section titles.
+
+## Contextual quantities (2026-12-29)
+
+December briefings rejected supported figures such as `116m tonnes`, `100m internal transcripts`, `$500k` and `1.5 bcm`. Numeric validation expands these to millions, thousands or billions before comparison, only in the recognized contexts. Bare measurements and identifiers such as `1.4m wide` and `Y2K` do not authorize scaled quantities. Each section still requires evidence from its own cited story.
+
+## Partial Luna retries (2026-12-29)
+
+Luna prompt v5 requires one named field per frozen story. The server assigns indexes in input order. The prompt, numeric checks and model-price checks use the same source selection, preferring readable text over feed excerpts.
+
+After a failed validation, the existing lease-protected validation report and its private history retain individually accepted sections, the lead with its references, highlights, watchlist and coverage note. A subsequent worker rechecks these parts, requests only missing fields and ignores attempted overwrites. Section-only repairs receive only their corresponding sources. Shared fields can require all sources. A transport failure preserves earlier accepted parts. Without reusable content the worker requests a complete brief.
+
+Only a complete, revalidated brief can become a publication candidate. The three-attempt limit, fallback and one provider call per worker remain unchanged.

@@ -95,3 +95,27 @@ it("persists provider backoff through the fenced stage checkpoint", async () => 
   expect(result.metrics).toMatchObject({ lastErrorCode: "http_429" });
   expect(mocks.from().update).not.toHaveBeenCalled();
 });
+
+it("retains accepted parts through an upstream failure between repair attempts", async () => {
+  const checkpoint = { section_1: { title: "Accepted" } };
+  mocks.from().single.mockResolvedValue({ data: { input_payload: { ...input, version: 2, provider: "openai" },
+    status: "retry_wait", validation_report: { valid: false, checkpoint } }, error: null });
+  mocks.generateLuna.mockResolvedValue({ brief: fallbackDigestBrief([]), model: "test", status: "retryable_failure", errorCode: "openai_timeout" });
+  await runAiBriefStage(context());
+  expect(mocks.generateLuna.mock.calls[0][0].checkpoint).toEqual(checkpoint);
+  expect(mocks.rpc).toHaveBeenCalledWith("save_digest_brief_validation", expect.objectContaining({ p_report: expect.objectContaining({ checkpoint }) }));
+});
+
+it("saves accepted sections in the fenced validation report, never as a publishable candidate", async () => {
+  const checkpoint = { section_3: { title: "Accepted" } };
+  mocks.from().single.mockResolvedValue({ data: { input_payload: { ...input, version: 2, provider: "openai" },
+    status: "pending", validation_report: null }, error: null });
+  mocks.generateLuna.mockResolvedValue({ brief: fallbackDigestBrief([]), model: "test", status: "retryable_failure",
+    errorCode: "openai_invalid_brief", validationReport: previousReport, checkpoint });
+  const result = await runAiBriefStage(context());
+  expect(mocks.rpc).toHaveBeenCalledWith("save_digest_brief_validation", expect.objectContaining({
+    p_lease_token: "lease", p_report: expect.objectContaining({ valid: false, checkpoint }),
+  }));
+  expect(mocks.rpc.mock.calls.some(([name]) => name === "save_digest_brief_candidate")).toBe(false);
+  expect(result.complete).toBe(false);
+});
