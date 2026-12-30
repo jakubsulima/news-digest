@@ -47,6 +47,8 @@ function numericValues(text: string, source = false) {
   // Polish sources use a dot after an explicit clock label. Do not treat
   // unlabelled decimals (prices, measurements, versions) as clock times.
   text = text.replace(/(\bgodz(?:ina|inie|iny)?\.?\s+)([01]?\d|2[0-3])\.([0-5]\d)(?!\d)/giu, "$1$2:$3");
+  // A compact clock needs an explicit zone to distinguish it from a year or count.
+  text = text.replace(/\b([01]\d|2[0-3])([0-5]\d)(?=\s+(?:GMT|UTC)\b)/giu, "$1:$2");
   // Compare whole clock times, not their hour/minute fragments. A translation
   // from 10:00 p.m. to 22:00 must not authorize an unrelated quantity of 22.
   const withoutTimes = text.replace(/\b(\d{1,2})(?::([0-5]\d)\s*(a\.?m\.?|p\.?m\.?)?|(\s*(?:a\.?m\.?|p\.?m\.?)))(?!\w)/giu,

@@ -337,3 +337,15 @@ it.each(["Y2K", "2K display", "2m wide", "2 m tonnes", "2km pipeline"])("does no
   article.articles[0].sourceMaterials[0].text = source;
   expect(unsupportedNumericClaims(brief("2 tys. i 2 mln"), article)).toEqual([expect.stringContaining("2000, 2000000.")]);
 });
+
+it("recognizes compact GMT and UTC times without authorizing unrelated quantities", () => {
+  const article = structuredClone(input);
+  const source = article.articles[0].sourceMaterials[0];
+  source.text = "The FAA extended a ban on flights over Cuba until 1900 GMT.";
+  expect(unsupportedNumericClaims(brief("Zakaz obowiązuje do 19:00 GMT."), article)).toEqual([]);
+  expect(unsupportedNumericClaims(brief("Zakaz obowiązuje do 19:01 GMT."), article)).toEqual([expect.stringContaining("time:19:01")]);
+  expect(unsupportedNumericClaims(brief("Odwołano 1900 lotów."), article)).toHaveLength(1);
+  source.text = "The ban started at 0730 UTC and affected 1900 flights.";
+  expect(unsupportedNumericClaims(brief("Zakaz obowiązuje od 07:30 UTC."), article)).toEqual([]);
+  expect(unsupportedNumericClaims(brief("Zakaz obowiązuje do 19:00."), article)).toHaveLength(1);
+});

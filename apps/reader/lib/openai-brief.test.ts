@@ -133,10 +133,12 @@ it("accepts production publisher attribution, clock notation and shared ranges b
     ...productionInput.articles[18].sourceMaterials[0], source: "France 24 English",
     text: "Jensen Huang has resigned as Nvidia's President, CEO and board member.",
   };
+  productionInput.articles[3].sourceMaterials[0].text = "The FAA extended a ban on flights over Cuba until 1900 GMT.";
   productionInput.articles[12].sourceMaterials[0].text = "As of 3.30am GMT on Friday, Microsoft said its Exchange services were being most affected.";
   productionInput.articles[17].sourceMaterials[0].text = "FAA przywróciła ruch tuż po godz. 20.16 czasu wschodnioamerykańskiego, po ponad 4,5 godzinach.";
   productionInput.articles[19].sourceMaterials[0].text = "In the days before he rescinded the rule, Trump bought between $1m and $5m worth of Nvidia stock.";
   const response = rawBrief(20);
+  response.sections[3].text = "FAA przedłużyła zakaz lotów nad Kubą do 19:00 GMT.";
   response.sections[17].text = "FAA wznowiła ruch po godz. 20:16, po ponad 4,5 godzinach.";
   response.sections[19].text = "Trump kupił akcje Nvidii za między 1 a 5 mln dolarów.";
   response.sections[18].text = "France 24 informuje o rezygnacji Jensena Huanga ze stanowisk w Nvidii.";
