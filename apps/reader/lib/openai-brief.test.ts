@@ -134,11 +134,13 @@ it("accepts production publisher attribution, clock notation and shared ranges b
     text: "Jensen Huang has resigned as Nvidia's President, CEO and board member.",
   };
   productionInput.articles[3].sourceMaterials[0].text = "The FAA extended a ban on flights over Cuba until 1900 GMT.";
+  productionInput.articles[6].sourceMaterials[0].text = "River-1-Base operates with a native 1M-token context.";
   productionInput.articles[12].sourceMaterials[0].text = "As of 3.30am GMT on Friday, Microsoft said its Exchange services were being most affected.";
   productionInput.articles[17].sourceMaterials[0].text = "FAA przywróciła ruch tuż po godz. 20.16 czasu wschodnioamerykańskiego, po ponad 4,5 godzinach.";
   productionInput.articles[19].sourceMaterials[0].text = "In the days before he rescinded the rule, Trump bought between $1m and $5m worth of Nvidia stock.";
   const response = rawBrief(20);
   response.sections[3].text = "FAA przedłużyła zakaz lotów nad Kubą do 19:00 GMT.";
+  response.sections[6].text = "River-1-Base obsługuje kontekst o długości 1 mln tokenów.";
   response.sections[17].text = "FAA wznowiła ruch po godz. 20:16, po ponad 4,5 godzinach.";
   response.sections[19].text = "Trump kupił akcje Nvidii za między 1 a 5 mln dolarów.";
   response.sections[18].text = "France 24 informuje o rezygnacji Jensena Huanga ze stanowisk w Nvidii.";
@@ -321,7 +323,8 @@ it("binds sections to frozen sources and repairs only missing or ungrounded stor
     status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(output) }] }],
   }) });
   vi.stubGlobal("fetch", request);
-  const generate = (checkpoint?: unknown) => generateDigestBriefWithLuna({ input: frozen, timeoutMs: 5000, checkpoint });
+  const generate = (checkpoint?: unknown, repairInstructions?: string) =>
+    generateDigestBriefWithLuna({ input: frozen, timeoutMs: 5000, checkpoint, repairInstructions });
   const first = await generate();
   expect(first.status).toBe("retryable_failure");
   const body = (n: number) => JSON.parse(request.mock.calls[n][1].body);
@@ -329,7 +332,9 @@ it("binds sections to frozen sources and repairs only missing or ungrounded stor
   expect(JSON.stringify(first.checkpoint)).not.toContain("512");
   const { articleIndex: _, ...fixed } = rawBrief(20).sections[3];
   output = { section_3: fixed, section_19: { ...fixed, title: "Błąd 999" }, section_0: { ...fixed, title: "Nadpisany" } };
-  const second = await generate(first.checkpoint);
+  const errors = first.validationReport!.hardErrors.join("\n");
+  const second = await generate(first.checkpoint, errors);
+  expect(body(1).input).toContain(errors);
   expect(body(1).text.format.schema.required).toEqual(["section_3", "section_19"]);
   expect(body(1).input).not.toContain("Shipment of 512");
   expect(second.status).toBe("retryable_failure");

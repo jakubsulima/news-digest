@@ -58,3 +58,7 @@ Luna prompt v5 requires one named field per frozen story. The server assigns ind
 After a failed validation, the existing lease-protected validation report and its private history retain individually accepted sections, the lead with its references, highlights, watchlist and coverage note. A subsequent worker rechecks these parts, requests only missing fields and ignores attempted overwrites. Section-only repairs receive only their corresponding sources. Shared fields can require all sources. A transport failure preserves earlier accepted parts. Without reusable content the worker requests a complete brief.
 
 Only a complete, revalidated brief can become a publication candidate. The three-attempt limit, fallback and one provider call per worker remain unchanged.
+
+## Token counts and partial retries (2027-01-01)
+
+The River-1-Base briefing failed three times because the validator did not recognize `1M-token context` as one million tokens. Uppercase M immediately after a number now scales token counts. Partial retries include the previous validation errors so the model can omit rejected claims while keeping accepted sections intact.

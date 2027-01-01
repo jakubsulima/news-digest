@@ -70,6 +70,7 @@ function numericValues(text: string, source = false) {
     .replace(/([$£€])\s*(\d+(?:[.,]\d+)?)\s*m\b/giu, "$1$2 million")
     .replace(/([$£€])\s*(\d+(?:[.,]\d+)?)\s*tn\b/giu, "$1$2 trillion")
     .replace(/\b(\d+(?:[.,]\d+)?)m(?=\s+(?:tonnes|(?:internal\s+)?transcripts)\b)/giu, "$1 million")
+    .replace(/\b(\d+(?:[.,]\d+)?)M(?=[\s\u2010\u2011-]+tokens?\b)/gu, "$1 million")
     .replace(/\b(\d+(?:[.,]\d+)?)\s*bcm\b/giu, "$1 billion cubic metres")
     // B is ambiguous (bytes, part numbers). Expand it only when the adjacent
     // wording explicitly describes a model or its parameter count.

@@ -197,6 +197,10 @@ export async function generateDigestBriefWithLuna({ input, timeoutMs, checkpoint
     ? (input.locale === "en"
       ? "Return only the fields required by the schema. Write each requested section in 80–120 words if full or 30–60 if short, less if evidence is limited. Omit unsupported claims. Keep exact source amounts and units without calculations. Use original articleIndex values for references. If requested, write a 2–3 sentence summary with only its supporting references. "
       : "Zwróć tylko pola wymagane przez schemat. Każdą żądaną sekcję opisz w 80–120 słowach dla full lub 30–60 dla short, krócej przy słabych źródłach. Pomiń niepotwierdzone fakty. Zachowaj dokładne liczby i jednostki bez przeliczeń. W odnośnikach zachowaj pierwotne articleIndex. Jeśli schemat wymaga podsumowania, napisz 2–3 zdania i wskaż tylko źródła, które je potwierdzają. ")
+      + (repairInstructions ? (input.locale === "en"
+        ? "Omit the rejected claims even in a different notation. Validation errors: "
+        : "Pomiń odrzucone twierdzenia również w innym zapisie. Błędy walidacji: ")
+        + repairInstructions.slice(0, 3_000) + "\n" : "")
       + JSON.stringify(materials)
     : input.locale === "en" ? `Prepare a full briefing covering all ${materials.length} stories exactly once, each in its own section matching its sectionKey. Mark the top ${targetFull} sections kind=full (80–120 words), the rest kind=short (30–60 words). Aim for 1100–1600 words for 15 or more stories. Write less if evidence is limited. Include 1–4 highlights. ${ENGLISH_LEAD}
 Use HH:MM and the source time zone. Never derive dates from publication metadata, convert units, calculate totals, averages, percentages or differences, or combine separately stated amounts. Keep exact source figures. Reader interests: ${JSON.stringify(input.interestProfile)}.

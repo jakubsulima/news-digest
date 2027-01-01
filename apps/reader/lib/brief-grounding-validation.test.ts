@@ -325,6 +325,8 @@ it.each([
   ["100m internal transcripts", "100 mln transkrypcji", "100 transkrypcji"],
   ["Capacity of 1.5 bcm a year", "1,5 mld m³ rocznie", "1,5 mln m³ rocznie"],
   ["An extra 116m tonnes", "116 mln ton", "117 mln ton"],
+  ["a native 1M-token context", "kontekst 1 mln tokenów", "kontekst 2 mln tokenów"],
+  ["2M tokens", "2 miliony tokenów", "2 tokeny"],
 ])("checks the full magnitude of %s", (source, supported, unsupported) => {
   const article = structuredClone(input);
   article.articles[0].sourceMaterials[0].text = source;
