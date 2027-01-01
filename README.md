@@ -132,7 +132,7 @@ The scheduler starts v2 at 07:00 and 17:00 Europe/Warsaw, with a 30-minute windo
 
 For alerts, generate one key pair with `pnpm --dir apps/reader exec web-push generate-vapid-keys`. Set server variables `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (sensitive) and `VAPID_SUBJECT` (public HTTPS contact URL) and redeploy. Keep the keys stable. On iOS 16.4+ add the deployed reader to the Home Screen, launch from its icon, sign in and enable notifications in Settings. Disable them on that device before sharing it. Signing out alone does not revoke the device subscription.
 
-The watchdog dispatches notifications for saved AI briefings, including manual runs. Each device has one queue entry per run. Transient errors allow three attempts at three-minute intervals within two hours. Expired endpoints are removed. Check delivery on a locked iPhone, tap the notification to open the edition, then disable alerts and verify the next edition stays silent.
+The watchdog dispatches notifications for saved AI briefings, including manual runs. Each device has one queue entry per run. Transient errors allow three attempts at three-minute intervals within two hours. For offline devices we request up to six hours of storage from the push service. Acceptance by the service does not confirm display on the device. Expired endpoints are removed. Check delivery on a locked iPhone, tap the notification to open the edition, then disable alerts and verify the next edition stays silent.
 
 ### Data retention
 

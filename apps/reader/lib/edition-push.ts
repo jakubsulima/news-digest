@@ -36,7 +36,7 @@ export async function deliverEditionAlerts() {
       try {
         await webPush.sendNotification({ endpoint: row.endpoint, keys: keys.data },
           JSON.stringify({ edition: row.run_id, locale: row.locale }),
-          { vapidDetails, TTL: 3600, timeout: 8000, topic: row.run_id.replaceAll("-", "") });
+          { vapidDetails, TTL: 21_600, timeout: 8000, topic: row.run_id.replaceAll("-", "") });
       } catch (error) {
         const status = (error as { statusCode?: number }).statusCode;
         expired = status === 410 || status === 404;

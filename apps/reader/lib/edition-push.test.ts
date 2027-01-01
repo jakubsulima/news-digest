@@ -27,6 +27,10 @@ it("sends only edition and locale and confirms delivery", async () => {
   expect(JSON.parse(send.mock.calls[0][1])).toEqual({ edition: "run", locale: "pl" });
   expect(rpc).toHaveBeenLastCalledWith("finish_edition_alert", { p_run: "run", p_device: "device", p_expired: false });
 });
+it("requests six hours of storage for temporarily offline devices", async () => {
+  await deliverEditionAlerts();
+  expect(send.mock.calls[0][2].TTL).toBe(6 * 60 * 60);
+});
 it("removes expired subscriptions", async () => {
   send.mockRejectedValueOnce({statusCode:410});
   await deliverEditionAlerts();
